@@ -121,7 +121,7 @@ const Mp4Split = (function () {
   function lastLE(arr, x) { let lo = 0, hi = arr.length - 1, r = -1; while (lo <= hi) { const mid = (lo + hi) >> 1; if (arr[mid] <= x) { r = mid; lo = mid + 1; } else hi = mid - 1; } return r; }
   function firstGE(arr, x) { let lo = 0, hi = arr.length - 1, r = arr.length; while (lo <= hi) { const mid = (lo + hi) >> 1; if (arr[mid] >= x) { r = mid; hi = mid - 1; } else lo = mid + 1; } return r; }
 
-  function segments(model, minutes) {
+  function segments(model, minutes, mergeTail) {
     const v = model.vid, len = minutes * 60, vTotal = v.mediaDur / v.ts, starts = [];
     for (let k = 0; ; k++) {
       const target = k * len; if (k > 0 && target >= vTotal - 0.5) break;
@@ -132,7 +132,7 @@ const Mp4Split = (function () {
       starts.push(i);
     }
     const times = starts.map(i => v.dts[i] / v.ts);
-    if (starts.length > 1 && vTotal - times[times.length - 1] < 2) { starts.pop(); times.pop(); } // tiny tail joins the previous episode
+    if (starts.length > 1 && vTotal - times[times.length - 1] < (mergeTail ? len / 2 : 2)) { starts.pop(); times.pop(); } // short tail joins the previous episode
     const segs = [];
     for (let k = 0; k < starts.length; k++) {
       const T = times[k], endT = k + 1 < starts.length ? times[k + 1] : vTotal;
@@ -277,6 +277,7 @@ if (typeof window !== 'undefined') window.Mp4Split = Mp4Split;
         <label class="ep-l">စတင်မည့် အပိုင်း (EP)<input id="epFrom" type="number" class="w-full p-2.5" value="1" min="1" step="1" inputmode="numeric"></label>
         <label class="ep-l">ဆုံးမည့် အပိုင်း (အားလုံးဆို ဗလာ)<input id="epTo" type="number" class="w-full p-2.5" placeholder="အားလုံး" min="1" step="1" inputmode="numeric"></label>
       </div>
+      <label class="ep-chk"><input id="epMerge" type="checkbox" checked> နောက်ဆုံးအပိုင်း တိုနေရင် (တစ်ဝက်အောက်) ရှေ့အပိုင်းနဲ့ ပေါင်းမည်</label>
       <label class="ep-chk"><input id="epAuto" type="checkbox" checked> တစ်ပိုင်းပြီးတိုင်း အလိုအလျောက် ဒေါင်းလုဒ်လုပ်မည်</label>
       <div id="epPlan" class="ep-info">Video ရွေးပါ။</div>
     </div>
@@ -299,7 +300,7 @@ if (typeof window !== 'undefined') window.Mp4Split = Mp4Split;
   const minutes = () => Math.max(1, Math.min(120, Math.floor(Number($('#epMin').value) || 0)));
   const plan = () => {
     if (!model) return [];
-    const m = minutes(); if (!segCache || segCache.m !== m || segCache.model !== model) segCache = { m, model, segs: Mp4Split.segments(model, m) };
+    const m = minutes(), mg = $('#epMerge').checked; if (!segCache || segCache.m !== m || segCache.mg !== mg || segCache.model !== model) segCache = { m, mg, model, segs: Mp4Split.segments(model, m, mg) };
     return segCache.segs;
   };
   const range = p => {
@@ -335,6 +336,7 @@ if (typeof window !== 'undefined') window.Mp4Split = Mp4Split;
   $('#epFile').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; setFile(f); });
   $('#epChips').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { $('#epMin').value = b.dataset.m; refresh(); } });
   ['#epMin', '#epFrom', '#epTo'].forEach(s => $(s).addEventListener('input', refresh));
+  $('#epMerge').addEventListener('change', refresh);
 
   // ---------- cutting ----------
   const save = (blob, name) => { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = name; a.style.display = 'none'; document.body.appendChild(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(u); }, 120000); };
