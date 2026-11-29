@@ -11,12 +11,29 @@
   const fmtT = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
   const STEPS = ['Video Import', 'Transcription', 'Translation', 'Voice Over', 'Render'];
   const ST = { file: null, url: '', dur: 0, w: 0, h: 0, subs: [], mixed: null, cues: [], plan: [], done: {} };
-  const S = { ratio: '16:9', size: '720', mx: 0, my: 0, zoom: 100, fill: 'blur', mirror: 'off', grain: 0, hue: 0, look: 'none', sub: '1', subSize: 100, subY: 92, subFont: 'def', subColor: '#ffffff', subStroke: '#000000', subStrokeW: 4,
-              orig: 0, musicVol: 0.15, autoSrt: '1', items: [], sel: -1, color: '#ffffff' };
+  const S = { ratio: '16:9', size: '720', quality: (['small', 'balanced', 'high'].includes(safeLsGet('neoyangon_recap_quality')) ? safeLsGet('neoyangon_recap_quality') : 'balanced'), mx: 0, my: 0, zoom: 100, fill: 'blur', mirror: 'off', fb: '0', fbColor: '#ffd34d', fbW: 0.7, fbGap: 1.6, fu: '0', fuMir: '1', fuZoom: '1', fuSmart: '0', fuN: 3, fuInt: 4, fuDur: 2, fuPow: 1.15, grain: 0, hue: 0, look: 'none', sub: '1', subSize: 100, subY: 92, subX: 50, subFont: 'def', subColor: '#ffffff', subStroke: '#000000', subStrokeW: 4, subBg: 'none', subBgColor: '#000000', subBgOp: 70,
+              orig: 0, musicVol: 0.15, autoSrt: '1', items: [], sel: -1, color: '#ffffff', txtFont: 'def', imgShape: 'circle', wm: '0', wmText: '', wmOp: 55, wmSpeed: 100, wmSize: 100, wmLogo: '0', wmLogoImg: null, cover: null, coverDur: '0.5', coverFit: 'crop', coverTexts: [], cvSel: -1,
+              cvStyle: { font: 'def', color: '#ffd34d', stroke: '#000000', strokeW: 5, size: 100, bg: 'none' } };
   const tiles = (k, vals) => `<div class="rs-tiles" data-k="${k}">${vals.map(([v, t]) => `<div class="rs-tile" data-v="${v}" tabindex="0">${t}</div>`).join('')}</div>`;
   const rng = (k, label, min, max, step, val, u) => `<label>${label} <b data-o="${k}"></b><input type="range" data-k="${k}" data-u="${u || ''}" min="${min}" max="${max}" step="${step}" value="${val}"></label>`;
   const cdots = k => `<div class="rs-cd" data-k="${k}">${['#ffffff', '#ffd34d', '#ff9f1c', '#ff5b5b', '#59d46a', '#22d3ee', '#4da3ff', '#e879f9', '#000000'].map(c => `<span data-c="${c}" style="background:${c}" tabindex="0"></span>`).join('')}<input type="color" aria-label="Custom colour"></div>`;
+  // ---- render quality presets: video bits per pixel per frame at 30 fps (the old fixed 720p value was ~4 Mbps = 182 MB for 6:14) ----
+  const QUAL = { small: { bpp: 0.04, ab: 96e3 }, balanced: { bpp: 0.065, ab: 96e3 }, high: { bpp: 0.11, ab: 128e3 } };
+  const qOf = () => QUAL[S.quality] || QUAL.balanced;
+  const vBits = (W, H) => Math.round(clamp(W * H * 30 * qOf().bpp, 0.5e6, 14e6));
+  function showQEst() {
+    const n = $('#rsQEst'); if (!n) return;
+    const [W, H] = dims({ 480: 854, 720: 1280, 1080: 1920 }[S.size] || 1280), bits = vBits(W, H) + qOf().ab, sec = ST.mixed ? ST.mixed.duration : 0;
+    n.textContent = 'ခန့်မှန်း bitrate ≈ ' + (bits / 1e6).toFixed(1) + ' Mbps' + (sec ? ' · ဖိုင်ဆိုဒ် ≈ ' + Math.round(bits * sec / 8 / 1e6) + ' MB (' + fmtT(sec) + ')' : ' · Voice Over ပြီးရင် ဖိုင်ဆိုဒ် ခန့်မှန်းပြမယ်');
+  }
   const sel = (k, label, vals) => `<label>${label}<select class="rs-in" data-k="${k}">${vals.map(([v, t]) => opt(v, t)).join('')}</select></label>`;
+
+  // LOOK > Filter presets (CSS filter strings: same result in preview, thumbnails and final render)
+  const FILTERS = [
+    ['none', 'None', ''], ['warm', 'Warm', 'sepia(.3) saturate(1.25)'], ['cool', 'Cool', 'sepia(.25) hue-rotate(165deg) saturate(.9) brightness(1.03)'], ['vivid', 'Vivid', 'saturate(1.6) contrast(1.12)'],
+    ['film', 'Film', 'sepia(.18) contrast(.94) saturate(.85) brightness(1.04)'], ['soft', 'Soft', 'contrast(.86) brightness(1.09) saturate(.92)'], ['moody', 'Moody', 'contrast(1.28) brightness(.82) saturate(.82)'], ['bw', 'B&W', 'grayscale(1) contrast(1.05)'],
+    ['rich', 'Rich Color', 'saturate(1.38) contrast(1.18) brightness(.97)'], ['moonshine', 'Moonshine', 'sepia(.35) hue-rotate(140deg) saturate(.75) brightness(1.08)'], ['clear', 'Clear', 'contrast(1.1) brightness(1.07) saturate(1.1)']
+  ];
 
   el.innerHTML = `
   <div id="rsList">
@@ -27,8 +44,12 @@
     <div class="rs-ph"><div id="rsBack" class="rs-back" tabindex="0"><i class="fa-solid fa-arrow-left"></i></div><b id="rsPT"></b></div>
     <section class="rs-card holo-glass" data-p="1"><input id="rsFile" class="rs-in" type="file" accept="video/*,audio/*"><div id="rsChips" class="rs-chips"><span>ဗီဒီယို ရွေးပါ (MP4 / MOV / MKV)</span></div></section>
     <section class="rs-card holo-glass" data-p="2"><div class="rs-grid" id="rsTrSet"></div>
-      <label>Cue အရှည်<select id="rsTrLen" class="rs-in">${opt('14', 'တို (14)')}${opt('24', 'အလယ် (24)')}${opt('36', 'ရှည် (36)')}${opt('50', 'အရှည်ဆုံး (50)')}</select></label>
-      <button id="rsTr" class="rs-btn">စာထုတ်မည်</button><div id="rsSegs2" class="rs-segs"></div></section>
+      <label>Cue အရှည် (စာလုံးရေ — ကိုယ်လိုသလို ရိုက်ထည့်ပါ)<input id="rsTrLen" class="rs-in" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="36" autocomplete="off"></label>
+      <div class="rs-cuepre" id="rsTrPre">${[['14', 'တို'], ['24', 'အလယ်'], ['36', 'ရှည်'], ['50', 'အရှည်ဆုံး']].map(([v, t]) => `<div class="rs-tile" data-v="${v}" tabindex="0">${t} (${v})</div>`).join('')}</div>
+      <p class="rs-note">5 – 200 ကြား ဂဏန်း ရိုက်နိုင်ပါတယ်။ ဂဏန်းသေးရင် cue တိုတိုလေးတွေ၊ ကြီးရင် ရှည်ရှည်တွေ ထွက်ပါမယ်။</p>
+      <button id="rsTr" class="rs-btn">စာထုတ်မည်</button>
+      <div class="rs-tools"><button id="rsTrTs" class="rs-btn">TIMESTAMP CHECK</button><button id="rsTrChk" class="rs-btn">CHECK COMPLETE</button><button id="rsTrRetry" class="rs-btn">RETRY MISSING</button><button id="rsTrDl" class="rs-btn">Download</button><button id="rsTrCp" class="rs-btn">Copy</button></div>
+      <div id="rsTrRep" class="rs-rep"></div><div id="rsSegs2" class="rs-segs"></div></section>
     <section class="rs-card holo-glass" data-p="3"><div class="rs-grid" id="rsTlSet"></div>
       <div class="rs-mt" id="rsMode"><span role="button" tabindex="0" data-m="auto">Auto</span><span role="button" tabindex="0" data-m="manual">Manual</span></div>
       <div id="rsTlAuto"><p class="rs-note">Auto — Gemini key နဲ့ ဒီအပ်ဖ်ကပဲ ဘာသာပြန်ပေးပါတယ်။</p><button id="rsTl" class="rs-btn">ဘာသာပြန်မည်</button></div>
@@ -39,24 +60,89 @@
         <textarea id="rsPrompt" class="rs-in" rows="5" readonly hidden></textarea>
         <textarea id="rsPaste" class="rs-in" rows="6" placeholder="Paste JSON here"></textarea>
         <button id="rsImport" class="rs-btn" disabled>Import JSON</button></div>
-      <div id="rsSegs3" class="rs-segs"></div></section>
+      <div class="rs-tools"><button id="rsTlStop" class="rs-btn">STOP</button><button id="rsTlDl" class="rs-btn">Download</button><button id="rsTlCp" class="rs-btn">Copy</button></div>
+      <h4 class="rs-h4">ဘာသာပြန်ပြီးမှ လုပ်မယ့်အချက်</h4>
+      <div class="rs-tools"><button id="rsTlStrip" class="rs-btn">။ ၊ ! ? ဖယ်ရန် (STRIP)</button><button id="rsTlSpd" class="rs-btn">READING SPEED FIX</button><button id="rsTlTs" class="rs-btn">TIMESTAMP CHECK</button><button id="rsTlUn" class="rs-btn">ဘာသာမပြန်ရသေးတာ CHECK</button><button id="rsTlRetry" class="rs-btn">ကျန်တာပြန်ဘာသာပြန်ရန် (RETRY)</button></div>
+      <div id="rsTlRep" class="rs-rep"></div><div id="rsSegs3" class="rs-segs"></div></section>
     <section class="rs-card holo-glass" data-p="4"><div class="rs-grid" id="rsVoSet"></div>
-      ${sel('pause', 'စာကြောင်းကြား နားချိန်', [['0.18', 'ထည့်မည်'], ['0.02', 'မထည့်']])}
-      <button id="rsVo" class="rs-btn">အသံထုတ်မည်</button><audio id="rsAudio" controls hidden></audio><div id="rsVoLinks" class="rs-links"></div></section>
+      <div class="rs-nara"><select id="rsNara" hidden>${opt('', '')}${opt('shoon', 'Shoon')}${opt('thazin', 'Thazin')}${opt('ko-banyar', 'Ko Banyar')}${opt('htet-myat', 'Htet Myat')}</select>
+        <div class="nv-seg" id="nvSeg"><span data-m="off" role="button" tabindex="0">Voice Over</span><span data-m="nara" role="button" tabindex="0">Nara <small>အခမဲ့</small></span></div>
+        <div id="nvBox" hidden>
+          <button id="nvCard" class="nv-card" type="button"><span class="nv-ic"><i class="fa-solid fa-microphone"></i></span><span class="nv-tx"><b id="nvName">Nara voice ရွေးပါ</b><small id="nvSub"></small></span><i class="fa-solid fa-chevron-down"></i></button>
+          <p class="nv-warn"><i class="fa-solid fa-triangle-exclamation"></i> Nara က ဖုန်းထဲမှာ run တာမို့ ဖုန်း နွေးလာနိုင်ပါတယ်</p>
+          <p class="rs-note" id="rsNaraSt"></p>
+          <div class="rs-links"><button id="rsNaraEng" class="rs-btn" type="button">Engine စစ်မည်</button></div>
+          <p class="rs-note">Voice တစ်ခုကို ~181 MB တစ်ခါပဲ ဒေါင်းရပြီး ဖုန်းထဲ သိမ်းထားမယ်။ အင်္ဂလိပ်စာလုံးတွေ အသံမထွက်ပါ။ ဖုန်းအလိုက် အသံထုတ်ရတာ နှေးနိုင်တယ်။ Voice by Nara Mini v1 © Nara Audio (Apache-2.0) · browser port: SagaPyaw</p></div></div>
+      ${sel('pause', 'စာကြောင်းကြား နားချိန်', [['0.18', 'ပုံမှန် (0.18s)'], ['0.30', 'ရှည် (0.3s)'], ['0.08', 'တို (0.08s)'], ['0.02', 'မထည့်']])}
+      ${sel('natural', 'ဆက်ဖတ်ပေး (စာကြောင်းတိုတွေကို ပေါင်းဖတ် → လူပြောသလို)', [['1', 'On (အကြံပြု)'], ['0', 'Off']])}
+      ${sel('warm', 'အသံ နွေးအောင် (EQ + compressor)', [['1', 'On'], ['0', 'Off']])}
+      ${rng('vpitch', 'Pitch (Thiha / Nilar)', -30, 30, 1, 0, 'Hz')}
+      <div id="rsGen" class="vo-gen" hidden><div class="vo-gh"><b>Progress</b><span id="rsGenSt" class="vo-badge">Generating</span></div><div class="rs-bar"><i id="rsGenBar"></i></div><div class="vo-gl"><span id="rsGenLine"></span><span id="rsGenCnt"></span></div></div>
+      <button id="rsVo" class="rs-btn">အသံထုတ်မည်</button><button id="rsStop" class="rs-btn rs-stop" type="button" hidden>■ Stop</button>
+      <div id="rsPlayer" class="vo-player" hidden><button id="rsPl" class="vo-pl" type="button" aria-label="Play"><i class="fa-solid fa-play"></i></button><div class="vo-pi"><b id="rsPlName"></b><small id="rsPlSub"></small></div>
+        <input id="rsPlSeek" type="range" min="0" max="1000" value="0"><div class="vo-pt"><span id="rsPlCur">0:00</span><span id="rsPlDur">0:00</span></div></div>
+      <p class="rs-note" id="rsVoDone"></p>
+      <button id="rsFinal" class="rs-btn" type="button" hidden>Choose Final Voice</button><div id="rsFinalBox" class="vo-final" hidden></div>
+      <audio id="rsAudio" hidden></audio><div id="rsVoLinks" class="rs-links"></div></section>
     <section class="rs-card holo-glass" data-p="5">
       <div class="rs-prev"><canvas id="rsPrev" width="640" height="360"></canvas>
         <div class="rs-pc"><button id="rsPP" class="rs-ic" aria-label="Play"><i class="fa-solid fa-play"></i></button><input id="rsSeek" type="range" min="0" max="1000" value="0"><span id="rsT">0:00</span><button id="rsFS" class="rs-ic" aria-label="Fullscreen"><i class="fa-solid fa-expand"></i></button></div></div>
       <div class="rs-panels">
         <div class="rs-panel" data-t="ratio"><h4 class="rs-h4">OUTPUT RATIO</h4>${tiles('ratio', [['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['orig', 'Original'], ['3:4', '3:4'], ['4:3', '4:3'], ['4:5', '4:5']])}</div>
+        <div class="rs-panel" data-t="thumb" hidden><h4 class="rs-h4">THUMBNAIL</h4>
+          <label>ဖုန်းထဲက Thumbnail ပုံ ရွေးပါ<input id="rsCover" class="rs-in" type="file" accept="image/*"></label>
+          <div id="rsCoverBox" hidden><h4 class="rs-h4">THUMBNAIL ပေါ်မှာ စာရေးရန်</h4>
+            <textarea id="rsCvText" class="rs-in" rows="2" placeholder="ဒီမှာ စာရိုက်ပါ..." aria-label="Thumbnail စာ"></textarea>
+            <button id="rsCvNew" class="rs-btn" type="button" hidden>+ နောက်ထပ် စာတစ်ခု</button>
+            <p class="rs-note">စာရိုက်တာနဲ့ ပုံပေါ်မှာ ပေါ်ပါမယ်။ စာကို လက်နဲ့ ဖိဆွဲပြီး နေရာရွှေ့ပါ။ ပြင်ချင်ရင် အဲဒီစာကို နှိပ်ပါ။</p>
+            <div id="rsCvEdit" hidden>
+              <label>Font<select id="rsCvFont" class="rs-in"></select></label>
+              <h4 class="rs-h4">စာအရောင်</h4>${cdots('color').replace('class="rs-cd"', 'class="rs-cd cv-cd"')}
+              <h4 class="rs-h4">အနားကွပ် အရောင်</h4>${cdots('stroke').replace('class="rs-cd"', 'class="rs-cd cv-cd"')}
+              <label><span>စာအရွယ် <b data-cvo="size"></b></span><input type="range" data-cv="size" min="40" max="300" step="5" value="100"></label>
+              <label><span>အနားကွပ် အထူ <b data-cvo="strokeW"></b></span><input type="range" data-cv="strokeW" min="0" max="10" step="1" value="5"></label>
+              <label>စာနောက်ခံ<select id="rsCvBg" class="rs-in">${opt('none', 'မထည့်')}${opt('dark', 'အမည်း')}${opt('red', 'အနီ')}${opt('white', 'အဖြူ')}</select></label>
+              <button id="rsCvDel" class="rs-btn rs-stop" type="button">ဒီစာ ဖျက်မည်</button></div>
+            <h4 class="rs-h4">ဗီဒီယိုအစမှာ ပြမယ့် ကြာချိန်</h4>${tiles('coverDur', [['0.1', '0.1s'], ['0.5', '0.5s'], ['1', '1s'], ['2', '2s'], ['3', '3s']])}
+            <h4 class="rs-h4">ပုံထည့်ပုံ</h4>${tiles('coverFit', [['crop', 'အပြည့် (ဖြတ်)'], ['fit', 'ပုံလုံး (Fit)']])}
+            <button id="rsCoverDl" class="rs-btn" type="button">Thumbnail ဒေါင်းလုဒ် (.jpg)</button><button id="rsCoverDel" class="rs-btn rs-stop" type="button">Thumbnail ဖျက်မည်</button></div>
+          <p class="rs-note">ရွေးထားတဲ့ပုံကို ဗီဒီယိုရဲ့ အစမှာ ထည့်ပေးပါမယ်။ အသံနဲ့ စာတန်းက ပုံပြပြီးမှ စပါမယ်။ YouTube / TikTok / Facebook မှာ Thumbnail သီးသန့် တင်ချင်ရင် .jpg ကို ဒေါင်းပြီး သုံးပါ။</p></div>
         <div class="rs-panel" data-t="size" hidden><h4 class="rs-h4">SIZE</h4>${tiles('size', [['480', '480p'], ['720', '720p'], ['1080', '1080p']])}</div>
+        <div class="rs-panel" data-t="quality" hidden><h4 class="rs-h4">QUALITY</h4>${tiles('quality', [['small', 'Small'], ['balanced', 'Balanced'], ['high', 'High']])}
+          <p class="rs-note">Small = ဖိုင်အသေးဆုံး · ဖုန်းပေါ်မှာ ပေါ့ · မြန် &nbsp;|&nbsp; Balanced = အကြံပြု (ဖိုင်ဆိုဒ် သိသိသာသာ ကျ) &nbsp;|&nbsp; High = ပုံအကြည်ဆုံး · ဖိုင်ကြီး</p><p class="rs-note" id="rsQEst"></p></div>
         <div class="rs-panel" data-t="move" hidden><h4 class="rs-h4">MOVE</h4>${rng('mx', 'Left / right', -50, 50, 1, 0, '%')}${rng('my', 'Up / down', -50, 50, 1, 0, '%')}<button class="rs-btn" data-reset="mx,my">Reset</button></div>
         <div class="rs-panel" data-t="zoom" hidden><h4 class="rs-h4">ZOOM</h4>${rng('zoom', 'Zoom', 100, 200, 1, 100, '%')}<button class="rs-btn" data-reset="zoom">Reset</button></div>
         <div class="rs-panel" data-t="fill" hidden><h4 class="rs-h4">FILL</h4>${tiles('fill', [['blur', 'Blur'], ['black', 'Black'], ['crop', 'Crop']])}</div>
         <div class="rs-panel" data-t="mirror" hidden><h4 class="rs-h4">MIRROR</h4>${tiles('mirror', [['off', 'Off'], ['full', 'Full'], ['random', 'Random']])}</div>
-        <div class="rs-panel" data-t="look" hidden><h4 class="rs-h4">LOOK</h4>${rng('grain', 'Grain', 0, 100, 1, 0, '')}${rng('hue', 'Hue', 0, 360, 1, 0, '°')}${sel('look', 'Filter', [['none', 'None'], ['warm', 'Warm'], ['cool', 'Cool'], ['bw', 'Black & white'], ['vivid', 'Vivid']])}</div>
+        <div class="rs-panel" data-t="frame" hidden><h4 class="rs-h4">FRAME BORDER OVERLAY</h4>${tiles('fb', [['0', 'Off'], ['1', 'On']])}
+          <h4 class="rs-h4">COLOR</h4>${cdots('fbColor')}
+          ${rng('fbW', 'Stroke Thickness', 0.2, 3, 0.1, 0.7, '%')}${rng('fbGap', 'Edge Separation Gap', 0, 6, 0.1, 1.6, '%')}
+          <p class="rs-note">ဗီဒီယိုပေါ်မှာ ဘောင်ကွပ်တစ်ခု ထည့်ပေးပါမယ် (စာတန်းနဲ့ Overlay တွေက ဘောင်အပေါ်မှာ ရှိပါမယ်)။ Preview မှာ ချက်ချင်းမြင်ရပြီး Render မှာလည်း တူတူပါပါမယ်။</p></div>
+        <div class="rs-panel" data-t="fairuse" hidden><h4 class="rs-h4">FAIR USE ZOOM &amp; MIRROR</h4>${tiles('fu', [['0', 'Off'], ['1', 'On']])}
+          <div id="rsFuBox" hidden>
+            <h4 class="rs-h4">HORIZONTAL MIRROR</h4>${tiles('fuMir', [['0', 'Off'], ['1', 'On']])}
+            <h4 class="rs-h4">RANDOM ZOOM &amp; MOTION</h4>${tiles('fuZoom', [['0', 'Off'], ['1', 'On']])}
+            <div id="rsFuZ" hidden>
+              <h4 class="rs-h4">SMART FAIR USE</h4>${tiles('fuSmart', [['0', 'Off'], ['1', 'On']])}
+              <div id="rsFuN" hidden>${rng('fuN', 'Smart Mode (steps × 2s)', 2, 5, 1, 3, '')}<p class="rs-note" id="rsFuInfo"></p></div>
+              ${rng('fuInt', 'Interval', 2, 20, 1, 4, 's')}
+              <div id="rsFuDurW">${rng('fuDur', 'Duration', 1, 10, 1, 2, 's')}</div>
+              ${rng('fuPow', 'Zoom Power', 1.05, 1.5, 0.01, 1.15, 'x')}
+            </div>
+            <p class="rs-note">Mirror = ဗီဒီယိုတစ်ခုလုံး ဘယ်/ညာ ပြောင်းပြန်။ Random Zoom = Interval စက္ကန့်တိုင်း Duration စက္ကန့်ကြာ ဖြည်းဖြည်း ချဲ့ပြီး ပြန်ချုံ့ (နေရာ ကျပန်း)။ Smart = ၂ စက္ကန့်စီ ပြောင်းတဲ့ ချဲ့မှုအဆင့်တွေကို ဆက်တိုက်လုပ်။ Preview မှာ Play နှိပ်ကြည့်ပါ။</p>
+          </div></div>
+        <div class="rs-panel lk" data-t="look" hidden>
+          <div class="lk-top"><div class="lk-seg">${[['grain', 'Grain'], ['hue', 'Hue'], ['filter', 'Filter']].map(([v, t], i) => `<button type="button" class="lk-sg${i ? '' : ' on'}" data-lk="${v}">${t}</button>`).join('')}</div><button type="button" class="lk-reset">RESET</button></div>
+          ${[['grain', 0, 100], ['hue', -180, 180]].map(([k, min, max]) => `<div class="lk-view" data-view="${k}"${k === 'hue' ? ' hidden' : ''}>
+            <div class="lk-row"><button type="button" class="lk-step" data-step="-1" data-for="${k}" aria-label="${k} လျှော့">−</button><div class="lk-range lk-${k}"><input type="range" data-lkr="${k}" min="${min}" max="${max}" step="1" value="0" aria-label="${k}"></div><button type="button" class="lk-step" data-step="1" data-for="${k}" aria-label="${k} တိုး">+</button></div>
+            ${k === 'hue' ? '<div class="lk-scale"><span>−180°</span><span>0</span><span>+180°</span></div>' : ''}<output class="lk-num" data-num="${k}"></output>
+            ${k === 'grain' ? '<div class="lk-cap">Film-like noise, moves every frame · 0 = off</div>' : ''}</div>`).join('')}
+          <div class="lk-view lk-grid" data-view="filter" hidden>${FILTERS.map(([v, t]) => `<button type="button" class="lk-f" data-f="${v}"><canvas width="144" height="108"></canvas><span>${t}</span></button>`).join('')}</div></div>
         <div class="rs-panel" data-t="overlay" hidden><h4 class="rs-h4">OVERLAY</h4>
+          <label>Text Font<select id="rsTxtFont" class="rs-in"></select></label>
           <div class="rs-row"><input id="rsTxt" class="rs-in" type="text" placeholder="Enter text..."><button id="rsAddTxt" class="rs-btn">+ Text</button></div>
           <div class="rs-dots">${['#ffffff', '#ffd34d', '#ff5b5b', '#59d46a', '#4da3ff', '#000000'].map(c => `<span class="rs-dot" data-c="${c}" style="background:${c}"></span>`).join('')}</div>
+          <label>Photo ပုံစံ<select id="rsShape" class="rs-in">${opt('circle', 'လုံး (Circle)')}${opt('rounded', 'ထောင့်ဝိုင်း (Rounded)')}${opt('rect', 'မူရင်းအတိုင်း')}</select></label>
           <div class="rs-row"><label>Photo<input id="rsImg" class="rs-in" type="file" accept="image/*"></label><button id="rsAddBlur" class="rs-btn">+ Blur box</button></div>
           <div id="rsSelBox" hidden><b id="rsSelName"></b><div class="rs-row"><label>Size <input id="rsItSize" type="range" min="0.2" max="3" step="0.05" value="1"></label><label>Opacity <input id="rsItOp" type="range" min="0.1" max="1" step="0.05" value="1"></label></div><button id="rsItDel" class="rs-btn">Delete</button></div>
           <div class="rs-note">Preview ပေါ်မှာ စာ / ပုံ / Blur box ကို လက်နဲ့ ဆွဲရွှေ့ပါ။ Blur box က မူရင်းစာတန်းကို ဖုံးဖို့ပါ။</div></div>
@@ -66,22 +152,45 @@
           <div class="rs-row"><label>Font ဖိုင်ထည့်ရန် (.ttf / .otf)<input id="rsFontFile" class="rs-in" type="file" accept=".ttf,.otf,.woff,.woff2"></label><button id="rsFontDel" class="rs-btn" hidden>ဒီ Font ဖျက်မည်</button></div>
           <h4 class="rs-h4">TEXT COLOR</h4>${cdots('subColor')}
           <h4 class="rs-h4">OUTLINE COLOR</h4>${cdots('subStroke')}
-          ${rng('subStrokeW', 'Outline thickness', 0, 10, 1, 4, '')}${rng('subSize', 'Subtitle size', 60, 160, 5, 100, '%')}${rng('subY', 'Subtitle position', 60, 96, 1, 92, '%')}</div>
-        <div class="rs-panel" data-t="extras" hidden><h4 class="rs-h4">EXTRAS</h4>${rng('orig', 'မူရင်းအသံ', 0, 1, 0.05, 0, 'x')}${sel('autoSrt', 'Auto-save SRT', [['1', 'On'], ['0', 'Off']])}</div>
+          <h4 class="rs-h4">စာနောက်ခံ</h4>${tiles('subBg', [['none', 'မထည့်'], ['line', 'တစ်ကြောင်းချင်း'], ['box', 'ဘောင်တစ်ခု'], ['bar', 'အပြည့်တန်း']])}
+          <div id="rsSubBgOpt" hidden><h4 class="rs-h4">နောက်ခံ အရောင်</h4>${cdots('subBgColor')}
+            ${rng('subBgOp', 'နောက်ခံ အထူ (Opacity)', 10, 100, 5, 70, '%')}</div>
+          ${rng('subStrokeW', 'Outline thickness', 0, 10, 1, 4, '')}${rng('subSize', 'Subtitle size', 60, 160, 5, 100, '%')}${rng('subY', 'Subtitle position (အပေါ် / အောက်)', 5, 98, 1, 92, '%')}${rng('subX', 'Subtitle position (ဘယ် / ညာ)', 5, 95, 1, 50, '%')}<button id="rsSubPosReset" class="rs-btn" type="button">နေရာ မူလအတိုင်း ပြန်ထား</button><p class="rs-note">Preview ပေါ်က စာတန်းကို လက်နဲ့ ဖိဆွဲပြီး ရွှေ့လို့ရပါတယ်။</p></div>
+        <div class="rs-panel" data-t="extras" hidden><h4 class="rs-h4">EXTRAS</h4>${rng('orig', 'မူရင်းအသံ', 0, 1, 0.05, 0, 'x')}${sel('autoSrt', 'Auto-save SRT', [['1', 'On'], ['0', 'Off']])}
+          <div class="rs-wmrow" id="rsWmOpen" tabindex="0"><div><b>Watermarks</b><small id="rsWmSum">Off</small></div><i class="fa-solid fa-chevron-right"></i></div></div>
       </div>
-      <div class="rs-tabs">${[['ratio', 'RATIO'], ['size', 'SIZE'], ['move', 'MOVE'], ['zoom', 'ZOOM'], ['fill', 'FILL'], ['mirror', 'MIRROR'], ['look', 'LOOK'], ['overlay', 'OVERLAY'], ['music', 'MUSIC'], ['sub', 'SUBTITLE'], ['extras', 'EXTRAS']].map(([t, n]) => `<div class="rs-tab" data-t="${t}" tabindex="0">${n}</div>`).join('')}</div>
+      <div class="rs-tabs rs-ibar">${[['ratio', 'RATIO'], ['thumb', 'THUMBNAIL'], ['size', 'SIZE'], ['quality', 'QUALITY'], ['move', 'MOVE'], ['zoom', 'ZOOM'], ['fill', 'FILL'], ['mirror', 'MIRROR'], ['frame', 'FRAME'], ['fairuse', 'FAIR USE'], ['look', 'LOOK'], ['overlay', 'OVERLAY'], ['music', 'MUSIC'], ['sub', 'SUBTITLE'], ['extras', 'EXTRAS']].map(([t, n]) => `<div class="rs-tab" data-t="${t}" tabindex="0"><i class="fa-solid ${({ ratio: 'fa-crop-simple', thumb: 'fa-photo-film', size: 'fa-image', quality: 'fa-gauge-high', move: 'fa-up-down-left-right', zoom: 'fa-magnifying-glass-plus', fill: 'fa-border-all', mirror: 'fa-table-columns', frame: 'fa-vector-square', fairuse: 'fa-expand', look: 'fa-wand-magic-sparkles', overlay: 'fa-layer-group', music: 'fa-music', sub: 'fa-closed-captioning', extras: 'fa-sliders' })[t]}"></i><span>${n}</span></div>`).join('')}</div>
       <button id="rsRender" class="rs-btn">Start render</button><button id="rsStopR" class="rs-btn" hidden>Stop</button>
       <div class="rs-note">ဗီဒီယိုကို အသံအလိုက် အမြန်/အနှေး ညှိထုတ်မှာမို့ အရှည်က အသံအရှည်အတိုင်း ဖြစ်ပါမယ်။ Render ပြီးတဲ့အထိ ဒီစာမျက်နှာကို ဖွင့်ထားပါ။</div>
       <h4 class="rs-h4">Output</h4><div id="rsOut"><div class="rs-note">Render ပြီးရင် ရလဒ်ဗီဒီယို ဒီမှာ ပေါ်မယ်။</div></div></section>
   </div>
-  <div class="rs-bar"><i id="rsBar"></i></div>
+  <div class="rs-pg" id="rsPg" hidden><div class="rs-pgh"><b id="rsPgL">Progress</b><span id="rsPgN">0%</span></div><div class="rs-bar"><i id="rsBar"></i></div><small id="rsPgD"></small></div>
+  <div id="rsWmSheet" class="rs-sheet" hidden><div class="rs-sbox">
+    <div class="rs-handle"></div>
+    <div class="rs-sh"><h3>Watermarks</h3><div id="rsWmX" class="rs-x" tabindex="0"><i class="fa-solid fa-xmark"></i></div></div>
+    <p class="rs-sd">Burned into the video. Preview shows exactly where they land.</p>
+    <div class="rs-wcard"><div class="rs-wt"><div><b>Text watermark</b><small>Moves randomly inside the video</small></div><label class="rs-sw"><input type="checkbox" id="rsWmOn"><i></i></label></div>
+      <input id="rsWmText" class="rs-in rs-wi" type="text" placeholder="e.g. SPEED / Channel name">
+      <div class="rs-sr"><span>Opacity</span><input type="range" data-k="wmOp" data-u="%" min="10" max="100" step="5" value="55"><b class="rs-pill" data-o="wmOp"></b></div><div class="rs-sr"><span>Speed</span><input type="range" data-k="wmSpeed" data-u="%" min="20" max="300" step="10" value="100"><b class="rs-pill" data-o="wmSpeed"></b></div><div class="rs-sr"><span>Text size</span><input type="range" data-k="wmSize" data-u="%" min="50" max="200" step="5" value="100"><b class="rs-pill" data-o="wmSize"></b></div></div>
+    <div class="rs-wcard"><div class="rs-wt"><div><b>Logo watermark</b><small id="rsLgHint">Choose a logo image first</small></div><label class="rs-sw"><input type="checkbox" id="rsLgOn"><i></i></label></div>
+      <input id="rsLgFile" class="rs-in" type="file" accept="image/*"></div>
+    <button id="rsWmDone" class="rs-btn">Done</button>
+  </div></div>
   <div id="rsLog" class="rs-log">ဗီဒီယိုထဲကလို အဆင့်တစ်ခုချင်း ဝင်လုပ်ပါ။ Setting တွေက Media→SRT / SRT ဘာသာပြန် / စာသား→အသံ tab တွေနဲ့ ချိတ်ထားပါတယ်။</div>`;
 
   const log = m => { const b = $('#rsLog'); b.textContent += '\n' + m; b.scrollTop = b.scrollHeight; };
-  const bar = p => { $('#rsBar').style.width = Math.round(p * 100) + '%'; };
+  // One progress card for every long job: label + bar + number (+ detail such as "3 / 12"). No label = keep the current one.
+  const setTxt = (id, t) => { const n = $(id); if (n.textContent !== t) n.textContent = t; };
+  const bar = p => { const v = Math.round(clamp(+p || 0, 0, 1) * 100), pg = $('#rsPg'); pg.hidden = false; pg.classList.remove('busy', 'err'); $('#rsBar').style.width = v + '%'; setTxt('#rsPgN', v + '%'); };
+  const prog = (label, p, detail) => { // p = 0..1, or null when the length of the job is unknown (moving bar + "…")
+    const pg = $('#rsPg'); pg.hidden = false; if (label != null) setTxt('#rsPgL', label); setTxt('#rsPgD', detail || '');
+    if (p == null) { pg.classList.remove('err'); pg.classList.add('busy'); $('#rsBar').style.width = ''; setTxt('#rsPgN', '…'); } else bar(p);
+  };
+  const idle = () => { $('#rsPg').hidden = true; };
+  const failBar = () => { const pg = $('#rsPg'); if (pg.hidden) return; pg.classList.remove('busy'); pg.classList.add('err'); setTxt('#rsPgD', 'မအောင်မြင်ပါ — အောက်က log ကို ကြည့်ပါ'); };
   const run = (id, fn) => $(id).addEventListener('click', async e => {
     const b = e.currentTarget; b.disabled = true;
-    try { await fn(); } catch (err) { log('✗ ' + ((err && err.message) || err)); } finally { b.disabled = false; }
+    try { await fn(); } catch (err) { log('✗ ' + ((err && err.message) || err)); failBar(); } finally { b.disabled = false; }
   });
   const click = (node, fn) => { node.addEventListener('click', fn); node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(e); } }); };
 
@@ -265,11 +374,17 @@
   fillSet('#rsVoSet', [['voiceSelect', 'Voice (Thiha / Nilar / Gemini)'], ['speedSlider', 'Speed'], ['ttsEdgeUrl', 'Edge Worker URL'], ['ttsWorkers', 'Workers'], ['ttsTimeout', 'Timeout (s)'], ['ttsRetries', 'Max Retries']]);
   const syncAll = () => mirrors.forEach(f => f());
   window.addEventListener('DOMContentLoaded', () => setTimeout(syncAll, 0));
-  $('#rsTrLen').value = safeLsGet('neoyangon_recap_cue_len') || '36';
-  $('#rsTrLen').addEventListener('change', e => safeLsSet('neoyangon_recap_cue_len', e.target.value));
+  const CUE_KEY = 'neoyangon_recap_cue_len', cueEl = $('#rsTrLen');
+  const cueVal = () => clamp(parseInt(cueEl.value, 10) || 36, 5, 200);
+  const cuePaint = () => $$('#rsTrPre .rs-tile').forEach(x => x.classList.toggle('on', x.dataset.v === String(parseInt(cueEl.value, 10))));
+  cueEl.value = String(clamp(parseInt(safeLsGet(CUE_KEY), 10) || 36, 5, 200)); cuePaint();
+  cueEl.addEventListener('input', () => { const d = cueEl.value.replace(/\D/g, '').slice(0, 3); if (d !== cueEl.value) cueEl.value = d; cuePaint(); });
+  cueEl.addEventListener('change', () => { cueEl.value = String(cueVal()); cuePaint(); safeLsSet(CUE_KEY, cueEl.value); });
+  $$('#rsTrPre .rs-tile').forEach(x => click(x, () => { cueEl.value = x.dataset.v; cuePaint(); safeLsSet(CUE_KEY, cueEl.value); }));
 
   // ---- step list / pages ----
   function refreshList(extra) {
+    showQEst();
     const info = Object.assign({ 1: ST.file ? `${fmtT(ST.dur)} · ${ST.w}×${ST.h}` : 'ဗီဒီယို မရွေးရသေးပါ', 2: ST.subs.length ? ST.subs.length + ' segments' : '', 3: ST.subs.some(s => s.translatedText) ? targetLangSelect.value : '', 4: ST.mixed ? fmtT(ST.mixed.duration) : '', 5: '' }, extra);
     $$('.rs-step').forEach((d, i) => { const n = i + 1, ok = ST.done[n]; d.classList.toggle('ok', !!ok); d.querySelector('small').textContent = info[n] || ''; d.querySelector('.rs-badge').textContent = ok ? 'Completed' : 'Pending'; d.querySelector('.rs-ck').innerHTML = ok ? '<i class="fa-solid fa-check"></i>' : n; });
   }
@@ -279,6 +394,13 @@
     $$('#rsPage section').forEach(s => { s.hidden = +s.dataset.p !== n; }); syncAll(); if (n === 3 && !$('#rsTlManual').hidden) refreshParts(); if (n === 5) drawPrev();
   }
   $$('.rs-step').forEach(d => click(d, () => go(+d.dataset.s)));
+  // "Next" button at the bottom of every step page: 1→2, 2→3, 3→4, 4→5; the last page goes back to the step list
+  $$('#rsPage section[data-p]').forEach(sec => {
+    const n = +sec.dataset.p, b = document.createElement('button'); b.type = 'button'; b.className = 'rs-btn rs-next';
+    b.innerHTML = n < STEPS.length ? `Next · ${STEPS[n]} <i class="fa-solid fa-arrow-right"></i>` : '<i class="fa-solid fa-check"></i> ပြီးပြီ — Step စာရင်းသို့';
+    b.addEventListener('click', () => { if (n < STEPS.length) go(n + 1); else { pv.pause(); $('#rsPage').hidden = true; $('#rsList').hidden = false; refreshList(); } window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    sec.appendChild(b);
+  });
   click($('#rsBack'), () => { pv.pause(); $('#rsPage').hidden = true; $('#rsList').hidden = false; refreshList(); });
   refreshList();
 
@@ -299,14 +421,16 @@
   // ---- 1 Import ----
   $('#rsFile').addEventListener('change', e => {
     const f = e.target.files[0]; if (!f) return;
-    Object.assign(ST, { file: f, subs: [], mixed: null, plan: [], cues: [], done: {}, hid: null }); renderSegs();
+    Object.assign(ST, { file: f, subs: [], mixed: null, plan: [], cues: [], done: {}, hid: null }); renderSegs(); clearCover();
     if (ST.url) URL.revokeObjectURL(ST.url); ST.url = URL.createObjectURL(f);
     const iv = $('#rsInV'); iv.src = ST.url; iv.hidden = false; pv.src = ST.url; pv.load();
+    prog('Step 1 · ဗီဒီယို ဖတ်နေသည်', null, f.name);
     const v = document.createElement('video'); v.preload = 'metadata'; v.src = ST.url;
+    v.onerror = () => { prog('Step 1 · ဗီဒီယို ဖတ်မရပါ', 0); failBar(); log('✗ ဗီဒီယို ဖတ်မရပါ — ဖိုင်ပုံစံ မမှန်နိုင်ပါ'); };
     v.onloadedmetadata = () => {
       Object.assign(ST, { dur: v.duration || 0, w: v.videoWidth, h: v.videoHeight });
       $('#rsChips').innerHTML = [fmtT(ST.dur), `${ST.w}×${ST.h}`, (f.size / 1048576).toFixed(1) + ' MB', 'Audio'].map(x => `<span>${x}</span>`).join('');
-      mark(1); drawPrev();
+      mark(1); drawPrev(); prog('Step 1 · ဗီဒီယို ✓', 1, fmtT(ST.dur) + ' · ' + (f.size / 1048576).toFixed(1) + ' MB');
     };
   });
 
@@ -317,21 +441,24 @@
     transcribeAborted = false;
     const num = (inp, d, min) => Math.max(parseInt(inp && inp.value, 10) || d, min);
     const maxRetries = num(transcribeMaxRetriesInput, 2, 1), timeoutSec = num(transcribeTimeoutSecInput, 120, 10), chunkSec = num(transcribeChunkSizeInput, 60, 15), workers = num(transcribeWorkerCountInput, 3, 1);
-    log('Audio decode လုပ်နေသည်...');
+    log('Audio decode လုပ်နေသည်...'); prog('Step 2 · Audio decode', null, 'ဗီဒီယိုထဲက အသံကို ဖတ်နေသည် (' + (ST.file.size / 1048576).toFixed(0) + ' MB)');
     const buf = await decodeMediaToAudioBuffer(ST.file, m => log(m)); ST.dur = buf.duration;
-    log('စာထုတ်နေသည်...');
-    const n = +$('#rsTrLen').value, dur = { 14: [4.5, 6], 24: [6, 8], 36: [8, 10], 50: [10, 12] }[n] || [8, 10];
+    log('စာထုတ်နေသည်...'); prog('Step 2 · စာထုတ်နေသည်', 0, 'chunk များ စတင်နေသည်');
+    const n = cueVal(); cueEl.value = String(n); cuePaint(); safeLsSet(CUE_KEY, String(n));
+    const dur = [Math.min(20, Math.round((2.5 + n * 0.15) * 10) / 10), Math.min(24, Math.round((4 + n * 0.16) * 10) / 10)]; // same values as the old 14/24/36/50 presets, interpolated for any number
     const keep = { cjk: { ...PHRASE_OPTS.cjk }, latin: { ...PHRASE_OPTS.latin } }, keepFn = window.applyCueMaxChars;
     window.applyCueMaxChars = () => {
       Object.assign(PHRASE_OPTS.cjk, { maxChars: n, minChars: Math.min(6, Math.floor(n / 3)), maxDurSec: dur[0] });
       Object.assign(PHRASE_OPTS.latin, { maxChars: n * 3, minChars: Math.min(24, n), maxDurSec: dur[1] });
     };
-    let res;
+    let res; const keepTP = window.updateTranscribeChunkProgress; // script.js reports finished chunks here -> mirror them on the card
+    window.updateTranscribeChunkProgress = (d, t) => { if (keepTP) keepTP(d, t); prog('Step 2 · စာထုတ်နေသည်', t ? d / t : 0, d + ' / ' + t + ' အပိုင်း'); };
     try { res = await transcribeMediaWithWorkers(buf, chunkSec, workers, transcribeLangSelect.value, maxRetries, timeoutSec, m => log(m), true); }
-    finally { window.applyCueMaxChars = keepFn; Object.assign(PHRASE_OPTS.cjk, keep.cjk); Object.assign(PHRASE_OPTS.latin, keep.latin); }
+    finally { window.updateTranscribeChunkProgress = keepTP; window.applyCueMaxChars = keepFn; Object.assign(PHRASE_OPTS.cjk, keep.cjk); Object.assign(PHRASE_OPTS.latin, keep.latin); }
     ST.subs = res.srt ? parseSrt(res.srt) : []; if (!ST.subs.length) throw new Error('စာ မထွက်ပါ');
+    ST.ctx = res.ctx ? Object.assign({}, res.ctx, { fileName: ST.file.name, duration: ST.dur, chunkSizeSec: chunkSec, workerCount: workers, maxRetries, timeoutSec, useWaveformSync: true, retriedEmpty: [] }) : null;
     const used = Object.entries(res.providerCounts || {}).map(([p, c]) => p.toUpperCase() + ':' + c).join(' ');
-    renderSegs(); mark(2); log('✓ Segments ' + ST.subs.length + ' ခု' + (used ? ' · ' + used : ''));
+    renderSegs(); mark(2); prog('Step 2 · Transcribe ✓', 1, ST.subs.length + ' segments'); log('✓ Segments ' + ST.subs.length + ' ခု' + (used ? ' · ' + used : ''));
   });
 
   // ---- 3 Translate: the SRT Translator tab's own engine + prompt + settings ----
@@ -340,10 +467,19 @@
     if (!getKeys().length) return log('⚠ Gemini key မရှိပါ — အပေါ်က API KEYS မှာ ထည့်ပါ');
     translationAborted = false;
     const g = (inp, d, min) => Math.max(parseInt(inp.value, 10) || d, min), lang = targetLangSelect.value, to = g(timeoutSecInput, 60, 5);
-    log('ဘာသာပြန်နေသည်... (' + lang + ') — SRT ဘာသာပြန် tab ရဲ့ prompt အတိုင်း');
-    ST.subs = await translateSrtWithWorkers(ST.subs, g(chunkSizeInput, 30, 1), lang, g(workerCountInput, 3, 1), g(maxRetriesInput, 3, 1), to);
-    if (!translationAborted && isProofreadEnabled()) { log('Proofread လုပ်နေသည်...'); await proofreadTranslatedSubs(ST.subs, lang, to); }
-    renderSegs(); mark(3); log('✓ ဘာသာပြန်ပြီး — စာကို ပြင်လို့ရပါတယ်');
+    log('ဘာသာပြန်နေသည်... (' + lang + ') — SRT ဘာသာပြန် tab ရဲ့ prompt အတိုင်း'); prog('Step 3 · ဘာသာပြန်နေသည်', 0, 'စတင်နေသည်');
+    const keepTr = window.updateTransProgress; let obs = null; // script.js reports finished chunks here -> mirror them on the card
+    window.updateTransProgress = (d, t) => { if (keepTr) keepTr(d, t); prog('Step 3 · ဘာသာပြန်နေသည်', t ? d / t : 0, d + ' / ' + t + ' အပိုင်း'); };
+    try {
+      ST.subs = await translateSrtWithWorkers(ST.subs, g(chunkSizeInput, 30, 1), lang, g(workerCountInput, 3, 1), g(maxRetriesInput, 3, 1), to);
+      if (!translationAborted && isProofreadEnabled()) {
+        log('Proofread လုပ်နေသည်...'); prog('Step 3 · Proofread', null, 'စစ်နေသည်');
+        obs = new MutationObserver(() => { const m = [...transLogBox.textContent.matchAll(/Proofread (\d+)\/(\d+)/g)].pop(); if (m) prog('Step 3 · Proofread', +m[1] / +m[2], m[1] + ' / ' + m[2] + ' အပိုင်း'); });
+        obs.observe(transLogBox, { childList: true, subtree: true, characterData: true });
+        await proofreadTranslatedSubs(ST.subs, lang, to);
+      }
+    } finally { window.updateTransProgress = keepTr; if (obs) obs.disconnect(); }
+    renderSegs(); mark(3); prog('Step 3 · ဘာသာပြန် ✓', 1, ST.subs.length + ' segments'); log('✓ ဘာသာပြန်ပြီး — စာကို ပြင်လို့ရပါတယ်');
   });
 
   // ---- 3b Manual: copy the prompt, translate anywhere else, paste the JSON back ----
@@ -413,54 +549,282 @@
   });
   setMode(safeLsGet('neoyangon_recap_tl_mode') === 'manual' ? 'manual' : 'auto');
 
+  // ---- Nara (free, runs in the phone's browser): voice picker sheet like the reference app ----
+  // Tabs  [Voice Over | Nara]  ->  card "Thazin · Speed 1.2x · Offline"  ->  bottom sheet "Select Nara voice":
+  // each voice has Download / (Play sample + Delete once downloaded), a Speed slider, Close / Select.
+  const spEl = document.getElementById('speedSlider');
+  const NARA_IDS = ['shoon', 'thazin', 'ko-banyar', 'htet-myat'], NT = () => window.NaraTTS;
+  const naraSel = $('#rsNara'), setNaraSt = (m, p) => { $('#rsNaraSt').textContent = m || ''; if (typeof p === 'number') prog('Nara voice ဒေါင်းနေသည်', p / 100, m); },
+    setNaraBusy = (m, p) => { setNaraSt(m, p); if (typeof p !== 'number') prog('Nara voice', null, m); }; // waiting steps with no percentage
+  const spTxt = () => (+spEl.value || 1).toFixed(1) + 'x';
+  let naraOn = NARA_IDS.includes(safeLsGet('neoyangon_recap_nara'));
+  let naraPick = NARA_IDS.includes(safeLsGet('neoyangon_recap_nara_pick')) ? safeLsGet('neoyangon_recap_nara_pick') : (naraOn ? safeLsGet('neoyangon_recap_nara') : '');
+  async function naraStatus() {
+    const v = naraSel.value; if (!v) return '';
+    if (!NT()) return '⚠ nara.js မတွေ့ပါ';
+    return (await NT().isCached(v)) ? '✓ ' + NT().nameOf(v) + ' ဖုန်းထဲမှာ ရှိပြီး (ပြန်မဒေါင်းရ)' : NT().nameOf(v) + ' — မဒေါင်းရသေးပါ (~' + NT().sizeMB + ' MB၊ တစ်ခါပဲ)';
+  }
+  async function paintNara() {
+    $$('#nvSeg span').forEach(x => x.classList.toggle('on', (x.dataset.m === 'nara') === naraOn));
+    $('#nvBox').hidden = !naraOn;
+    $('#nvName').textContent = naraPick && NT() ? NT().nameOf(naraPick) : 'Nara voice ရွေးပါ';
+    let sub = 'နှိပ်ပြီး ရွေးပါ';
+    if (!NT()) sub = '⚠ nara.js မတွေ့ပါ';
+    else if (naraPick) sub = 'Speed ' + spTxt() + ' · ' + ((await NT().isCached(naraPick)) ? 'Offline' : 'မဒေါင်းရသေးပါ');
+    $('#nvSub').textContent = sub; setNaraSt(await naraStatus());
+  }
+  function applyNara() {
+    naraSel.value = naraOn && naraPick ? naraPick : '';
+    safeLsSet('neoyangon_recap_nara', naraSel.value); safeLsSet('neoyangon_recap_nara_pick', naraPick); paintNara();
+  }
+  const sheet = document.createElement('div'); sheet.id = 'nvSheet'; sheet.hidden = true;
+  sheet.innerHTML = `<div class="nv-box"><h3>Select Nara voice</h3><div id="nvList" class="nv-list"></div>
+    <label class="nv-speed"><span>Speed</span><b id="nvSpV"></b><input id="nvSp" type="range" min="0.5" max="2" step="0.1"></label>
+    <p class="nv-msg" id="nvMsg"></p>
+    <div class="nv-btns"><button type="button" id="nvClose">Close</button><button type="button" id="nvSelect" class="pri">Select</button></div></div>`;
+  document.body.appendChild(sheet);
+  const sq = s => sheet.querySelector(s), nvMsg = m => { sq('#nvMsg').textContent = m || ''; };
+  let nvSel = naraPick || 'shoon', nvBusy = false, nvPlay = null; const dlState = {};
+  async function nvRender() {
+    if (!NT()) { sq('#nvList').innerHTML = '<p class="nv-msg">⚠ nara.js မတွေ့ပါ</p>'; return; }
+    const rows = [];
+    for (const id of NARA_IDS) {
+      const ok = await NT().isCached(id), p = dlState[id], dl = p !== undefined;
+      const act = dl ? `<span class="nv-pct">${p}%</span>`
+        : ok ? '<button type="button" class="nv-b" data-a="pv" aria-label="Play sample"><i class="fa-solid fa-play"></i></button><button type="button" class="nv-b dng" data-a="rm" aria-label="Delete"><i class="fa-solid fa-trash"></i></button>'
+          : '<button type="button" class="nv-b" data-a="dl" aria-label="Download"><i class="fa-solid fa-download"></i></button>';
+      rows.push(`<div class="nv-row${id === nvSel ? ' on' : ''}${ok ? ' ok' : ''}" data-v="${id}" tabindex="0"><span class="nv-chk">${ok ? '<i class="fa-solid fa-check"></i>' : ''}</span>
+        <div class="nv-in"><b>${NT().nameOf(id)}</b><small>${dl ? 'ဒေါင်းနေသည်...' : ok ? 'Downloaded · ' + NT().sizeMB + ' MB' : NT().sizeMB + ' MB'}</small>${dl ? `<span class="nv-pb"><span style="width:${p}%"></span></span>` : ''}</div><span class="nv-act">${act}</span></div>`);
+    }
+    sq('#nvList').innerHTML = rows.join('');
+  }
+  function nvProgress(id, m, p) {
+    dlState[id] = p; nvMsg(m); const row = sq('.nv-row[data-v="' + id + '"]'); if (!row) return;
+    const a = row.querySelector('.nv-pct'), b = row.querySelector('.nv-pb span'); if (a) a.textContent = p + '%'; if (b) b.style.width = p + '%';
+    prog('Nara voice ဒေါင်းနေသည်', p / 100, m);
+  }
+  async function nvDownload(id) {
+    if (nvBusy || dlState[id] !== undefined) return; dlState[id] = 0; nvRender();
+    try { await NT().download(id, (m, p) => nvProgress(id, m, p)); nvMsg('✓ ' + NT().nameOf(id) + ' ဒေါင်းပြီး — Play နဲ့ နမူနာ နားထောင်နိုင်ပါပြီ'); log('✓ Nara ' + NT().nameOf(id) + ' ဒေါင်းပြီး'); }
+    catch (e) { nvMsg('✗ ' + e.message); log('✗ ' + e.message); }
+    finally { delete dlState[id]; idle(); nvRender(); paintNara(); }
+  }
+  function nvStop() { if (nvPlay) { try { nvPlay.src.stop(); } catch (e) { /* already stopped */ } try { nvPlay.ctx.close(); } catch (e) { /* closed */ } nvPlay = null; } }
+  async function nvPreview(id) {
+    if (nvBusy) return; nvBusy = true; nvStop();
+    try {
+      const { pcmBuffer, sampleRate } = await NT().preview(id, m => nvMsg(m)), i16 = new Int16Array(pcmBuffer), f = new Float32Array(i16.length);
+      for (let k = 0; k < i16.length; k++) f[k] = i16[k] / 32768;
+      const ctx = new (window.AudioContext || window.webkitAudioContext)(), buf = ctx.createBuffer(1, f.length, sampleRate); buf.copyToChannel(f, 0);
+      const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = +spEl.value || 1; src.connect(ctx.destination); src.onended = () => { nvMsg(''); }; src.start(); nvPlay = { src, ctx }; nvMsg('▶ ' + NT().nameOf(id) + ' နမူနာ');
+    } catch (e) { nvMsg('✗ ' + e.message); log('✗ ' + e.message); } finally { nvBusy = false; }
+  }
+  function openSheet() { nvSel = naraPick || nvSel || 'shoon'; sq('#nvSp').value = spEl.value; sq('#nvSpV').textContent = spTxt(); nvMsg(''); sheet.hidden = false; nvRender(); }
+  function closeSheet() { sheet.hidden = true; nvStop(); }
+  sheet.addEventListener('click', async e => {
+    if (e.target === sheet) return closeSheet();
+    const row = e.target.closest('.nv-row'); if (!row) return; const id = row.dataset.v, b = e.target.closest('[data-a]');
+    if (b) {
+      if (b.dataset.a === 'dl') return nvDownload(id);
+      if (b.dataset.a === 'pv') return nvPreview(id);
+      if (b.dataset.a === 'rm') { if (!confirm(NT().nameOf(id) + ' ကို ဖုန်းထဲက ဖျက်မလား?')) return; nvStop(); await NT().remove(id); log('Nara ' + NT().nameOf(id) + ' ကို ဖုန်းထဲက ဖျက်ပြီး'); nvMsg(''); await nvRender(); return paintNara(); }
+    }
+    nvSel = id; nvRender();
+  });
+  sq('#nvSp').addEventListener('input', () => { spEl.value = sq('#nvSp').value; spEl.dispatchEvent(new Event('input', { bubbles: true })); spEl.dispatchEvent(new Event('change', { bubbles: true })); sq('#nvSpV').textContent = spTxt(); paintNara(); });
+  sq('#nvClose').addEventListener('click', closeSheet);
+  sq('#nvSelect').addEventListener('click', () => { naraPick = nvSel; naraOn = true; applyNara(); closeSheet(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
+  $$('#nvSeg span').forEach(x => click(x, () => { naraOn = x.dataset.m === 'nara'; applyNara(); if (naraOn && !naraPick) openSheet(); }));
+  $('#nvCard').addEventListener('click', openSheet);
+  spEl.addEventListener('input', () => { if (!sheet.hidden) { sq('#nvSp').value = spEl.value; sq('#nvSpV').textContent = spTxt(); } paintNara(); });
+  run('#rsNaraEng', async () => { setNaraBusy('Engine စစ်နေသည်...'); const s = await NT().checkEngine(setNaraBusy); setNaraSt('✓ Engine အဆင်ပြေ (' + s + ')'); prog('Nara engine ✓', 1, s); log('✓ Nara engine OK · ' + s); });
+  $('#rsStop').addEventListener('click', () => { ttsAborted = true; log('ရပ်နေသည်...'); });
+  new MutationObserver(() => { const dis = $('#rsVo').disabled; $('#rsStop').hidden = !dis; $('#rsGen').hidden = !dis; $('#rsVo').hidden = dis; }).observe($('#rsVo'), { attributes: true, attributeFilter: ['disabled'] });
+  applyNara();
+
+  // ---- Voice Over page extras (like the reference app): progress card, player card, Regenerate, Choose Final Voice ----
+  const mm = n => String(n).replace(/\d/g, d => '၀၁၂၃၄၅၆၇၈၉'[d]);
+  const genSet = (st, done, total, line) => { $('#rsGenSt').textContent = st; $('#rsGenBar').style.width = (total ? Math.round(done / total * 100) : 0) + '%'; $('#rsGenLine').textContent = line || ''; $('#rsGenCnt').textContent = done + ' / ' + total + ' segments'; };
+  const plAu = $('#rsAudio'), voResults = []; let finalIdx = -1, finPlay = null;
+  const tm = t => fmtT(isFinite(t) ? t : 0);
+  const plPaint = () => {
+    const d = isFinite(plAu.duration) ? plAu.duration : 0, c = plAu.currentTime || 0;
+    $('#rsPlName').textContent = ST.voLabel || 'Voice over'; $('#rsPlSub').textContent = (ST.cues ? ST.cues.length : 0) + ' segments · ' + tm(c);
+    $('#rsPlSeek').value = d ? Math.round(c / d * 1000) : 0; $('#rsPlCur').textContent = tm(c); $('#rsPlDur').textContent = tm(d);
+    $('#rsPl i').className = 'fa-solid ' + (plAu.paused ? 'fa-play' : 'fa-pause');
+  };
+  ['timeupdate', 'durationchange', 'play', 'pause', 'ended'].forEach(ev => plAu.addEventListener(ev, plPaint));
+  plAu.addEventListener('loadedmetadata', () => { $('#rsPlayer').hidden = false; plPaint(); });
+  $('#rsPl').addEventListener('click', () => { if (!plAu.src) return; if (plAu.paused) plAu.play().catch(() => { /* needs a tap first */ }); else plAu.pause(); });
+  $('#rsPlSeek').addEventListener('input', () => { const d = plAu.duration; if (isFinite(d) && d) plAu.currentTime = $('#rsPlSeek').value / 1000 * d; });
+  const setVoLinks = (wav, srtBlob) => { const links = $('#rsVoLinks'); links.innerHTML = ''; dlBtn(links, 'WAV ဒေါင်းလုဒ်', () => wav, 'voiceover.wav'); dlBtn(links, 'SRT ဒေါင်းလုဒ်', () => srtBlob, 'translated.srt'); };
+  const paintFinal = () => { const b = $('#rsFinal'); b.hidden = !voResults.length; b.textContent = finalIdx >= 0 && voResults[finalIdx] ? '✓ Final Voice: ' + voResults[finalIdx].label : 'Choose Final Voice'; };
+  function stopFin() { if (finPlay) { try { finPlay.pause(); URL.revokeObjectURL(finPlay.src); } catch (e) { /* already gone */ } finPlay = null; } }
+  function renderFinal() {
+    const box = $('#rsFinalBox'); box.innerHTML = '';
+    const h = document.createElement('div'); h.className = 'vo-fh'; h.innerHTML = '<b>Choose Final Voice</b><small></small>'; h.querySelector('small').textContent = voResults.length + ' voices available'; box.appendChild(h);
+    voResults.forEach((r, i) => {
+      const row = document.createElement('div'); row.className = 'vo-fr' + (i === finalIdx ? ' on' : '');
+      row.innerHTML = '<span class="vo-rad"></span><div class="vo-fi"><b></b><small></small></div><button type="button" class="vo-fp" aria-label="Play"><i class="fa-solid fa-play"></i></button><button type="button" class="vo-fs">Select</button>';
+      row.querySelector('b').textContent = r.label; row.querySelector('small').textContent = r.sub;
+      row.querySelector('.vo-fp').addEventListener('click', () => { stopFin(); const a = new Audio(URL.createObjectURL(r.wav)); finPlay = a; a.play().catch(() => { /* needs a tap first */ }); });
+      row.querySelector('.vo-fs').addEventListener('click', () => chooseFinal(i));
+      box.appendChild(row);
+    });
+  }
+  async function chooseFinal(i) {
+    const r = voResults[i]; if (!r) return; stopFin();
+    if (i !== finalIdx) {
+      try { const ac = new (window.AudioContext || window.webkitAudioContext)(); ST.mixed = await ac.decodeAudioData(await r.wav.arrayBuffer()); ac.close(); } catch (e) { return log('⚠ အသံ ပြန်ဖွင့်မရပါ: ' + e.message); }
+      ST.cues = r.cues; ST.plan = r.plan; ST.voLabel = r.label;
+      if (ST.voUrl) URL.revokeObjectURL(ST.voUrl); ST.voUrl = URL.createObjectURL(r.wav); plAu.src = ST.voUrl;
+      setVoLinks(r.wav, r.srt); finalIdx = i; refreshList(); log('✓ Final voice: ' + r.label);
+    }
+    paintFinal(); $('#rsFinalBox').hidden = true;
+  }
+  $('#rsFinal').addEventListener('click', () => { const box = $('#rsFinalBox'); if (box.hidden) renderFinal(); else stopFin(); box.hidden = !box.hidden; });
+  // called when a voice-over finished: keep it in the "Choose Final Voice" list (last 3), show status + Regenerate
+  function voDone(label, sub, wav, srtBlob) {
+    ST.voLabel = label; voResults.push({ label, sub, wav, srt: srtBlob, cues: ST.cues, plan: ST.plan }); while (voResults.length > 3) voResults.shift();
+    finalIdx = voResults.length - 1; paintFinal(); $('#rsFinalBox').hidden = true;
+    const s = Math.round(ST.mixed.duration), m = Math.floor(s / 60);
+    $('#rsVoDone').textContent = 'ပြီးပါပြီ · line ' + mm(ST.cues.length) + ' ကြောင်း · ' + (m ? mm(m) + ' မိနစ် ' : '') + mm(s % 60) + ' စက္ကန့်';
+    $('#rsVo').innerHTML = '<i class="fa-solid fa-play"></i> Regenerate'; plPaint();
+  }
+
+  // ---- Step 2 / Step 3 tools: the SAME buttons as the Media→SRT and SRT ဘာသာပြန် tabs. They run those tabs' own code on this project. ----
+  const mirrorTo = (box, dst) => { if (box) new MutationObserver(() => { dst.innerHTML = box.innerHTML; }).observe(box, { childList: true, subtree: true, characterData: true }); };
+  mirrorTo(transcribeCheckResultsBox, $('#rsTrRep')); mirrorTo(srtCheckResultsBox, $('#rsTlRep'));
+  const waitFlag = fn => new Promise(ok => { const t = setInterval(() => { if (!fn()) { clearInterval(t); ok(); } }, 300); });
+  const x_copyText = async t => { try { await navigator.clipboard.writeText(t); } catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); } log('✓ Copy လုပ်ပြီး'); };
+  const baseName = () => (ST.file ? ST.file.name.replace(/\.[^.]+$/, '') : 'project');
+  const origSrt = () => rebuildSrt(ST.subs.map(x => ({ ...x, translatedText: (x.textLines || []).join('\n') })), { preserveIndex: true });
+  function trSync() { // hand this project to the Media→SRT tab's state
+    const srt = origSrt(); selectedMediaFile = ST.file; selectedMediaDurationSec = ST.dur || 0;
+    currentTranscribeResult = Object.assign(currentTranscribeResult || {}, { srt, fullText: ST.subs.map(x => (x.textLines || []).join(' ')).join('\n'), sourceFileName: ST.file ? ST.file.name : '' });
+    if (ST.file) { if (!ST.ctx || ST.ctx.fileName !== ST.file.name) ST.ctx = { failedChunks: [], retriedEmpty: [], chunkSizeSec: 60, workerCount: 3, maxRetries: 2, timeoutSec: 120, useWaveformSync: true, fileName: ST.file.name, duration: ST.dur }; lastTranscribeCtx = ST.ctx; }
+    return srt;
+  }
+  const trAct = fn => async () => { if (!ST.subs.length) return log('⚠ Transcription အရင်လုပ်ပါ (Step 2)'); $('#rsTrRep').innerHTML = ''; trSync(); await fn(); if (lastTranscribeCtx) ST.ctx = lastTranscribeCtx; };
+  run('#rsTrTs', trAct(async () => { checkTranscribeTimestampsBtn.click(); }));
+  run('#rsTrChk', trAct(() => handleCheckCompleteness()));
+  run('#rsTrRetry', trAct(async () => {
+    if (!ST.file) return log('⚠ ဗီဒီယိုဖိုင်ကို Step 1 မှာ ပြန်ရွေးပါ (ပျောက်တဲ့အပိုင်းကို အသံကနေ ပြန်ဖြတ်ရမှာမို့)');
+    const before = currentTranscribeResult.srt; await handleRetryMissing(); const after = currentTranscribeResult.srt;
+    if (after && after !== before) {
+      const had = ST.subs.some(x => x.translatedText); ST.subs = parseSrt(after); renderSegs(); refreshList();
+      if (had) { ST.done[3] = false; log('⚠ စာ ပြောင်းသွားလို့ Step 3 ကို ပြန်လုပ်ပါ'); }
+      if (window.History2) History2.recapDirty();
+    }
+  }));
+  $('#rsTrDl').addEventListener('click', () => { if (!ST.subs.length) return log('⚠ Transcription အရင်လုပ်ပါ'); saveBlob(new Blob([origSrt()], { type: 'text/plain;charset=utf-8' }), baseName() + '.srt'); });
+  $('#rsTrCp').addEventListener('click', () => { if (!ST.subs.length) return log('⚠ Transcription အရင်လုပ်ပါ'); x_copyText(origSrt()); });
+
+  const hasTr = () => ST.subs.some(x => x.translatedText);
+  const syncTr = () => { lastTranslatedSubs = ST.subs; const t = rebuildSrt(ST.subs, { preserveIndex: true }); srtOutput.value = t; srtOutputMeta.textContent = `Subtitles: ${ST.subs.length} | Characters: ${t.length}`; return t; };
+  const tlAct = fn => async () => { if (!hasTr()) return log('⚠ ဘာသာပြန်အရင်လုပ်ပါ (Step 3)'); $('#rsTlRep').innerHTML = ''; syncTr(); await fn(); renderSegs(); if (window.History2) History2.recapDirty(); };
+  run('#rsTlStrip', tlAct(async () => { stripMyanmarPunctBtn.click(); }));
+  run('#rsTlSpd', tlAct(async () => { fixReadingSpeedBtn.click(); }));
+  run('#rsTlTs', tlAct(async () => { checkTimestampsOutputBtn.click(); }));
+  run('#rsTlUn', tlAct(async () => { checkUntranslatedBtn.click(); }));
+  run('#rsTlRetry', tlAct(async () => { retryUntranslatedBtn.click(); await waitFlag(() => isRetryingUntranslated); }));
+  $('#rsTlStop').addEventListener('click', () => { translationAborted = true; try { handleStopTranslate(); } catch (e) { /* nothing running */ } log('ရပ်တန့်လိုက်သည်'); });
+  $('#rsTlDl').addEventListener('click', () => { if (!hasTr()) return log('⚠ ဘာသာပြန်အရင်လုပ်ပါ'); saveBlob(new Blob([syncTr()], { type: 'text/plain;charset=utf-8' }), baseName() + '.my.srt'); });
+  $('#rsTlCp').addEventListener('click', () => { if (!hasTr()) return log('⚠ ဘာသာပြန်အရင်လုပ်ပါ'); x_copyText(syncTr()); });
+
   // ---- 4 Voice Over: Text→Speech tab's voice (Edge Thiha/Nilar or Gemini) and settings ----
   run('#rsVo', async () => {
     const subs = ST.subs, total = subs.length;
     if (!total || subs.every(s => !(s.translatedText || '').trim())) return log('⚠ ဘာသာပြန်အရင်လုပ်ပါ (Step 3)');
-    readTtsSettings(); const voice = voiceSelect.value, edge = String(voice).startsWith('edge:');
-    if (edge) { if (!/^https?:\/\//.test(safeLsGet(LS_EDGE_URL) || '')) return log('⚠ Edge Worker URL ထည့်ပါ (အပေါ်ကနေရာမှာ)'); } else if (!getKeys().length) return log('⚠ Gemini key မရှိပါ');
+    readTtsSettings(); const nara = $('#rsNara').value, voice = voiceSelect.value, edge = !nara && String(voice).startsWith('edge:');
+    if (nara) { if (!window.NaraTTS) return log('⚠ nara.js မတွေ့ပါ'); } // free in-browser voice: no key / worker needed
+    else if (edge) { if (!/^https?:\/\//.test(safeLsGet(LS_EDGE_URL) || '')) return log('⚠ Edge Worker URL ထည့်ပါ (အပေါ်ကနေရာမှာ)'); } else if (!getKeys().length) return log('⚠ Gemini key မရှိပါ');
     ttsAborted = false; const speed = +speedSlider.value || 1, pause = +$('[data-k="pause"]').value;
-    log('Speed: ' + speed.toFixed(1) + 'x');
-    const clips = new Array(total).fill(null); let next = 0, done = 0;
+    const natural = $('[data-k="natural"]').value === '1', warm = $('[data-k="warm"]').value === '1', pitch = +$('[data-k="vpitch"]').value || 0;
+    // Edge voices: speed + pitch go to Microsoft's own prosody (keeps the voice natural, no chipmunk effect).
+    // Gemini voices have no such setting, so they keep the old playbackRate speed-up.
+    const edgeRate = edge ? clamp(Math.round((speed - 1) * 100), -50, 100) : 0, rate = edge ? 1 : speed;
+    if (typeof setEdgeProsody === 'function') setEdgeProsody(edgeRate, edge ? pitch : 0);
+    log(edge ? `Speed: ${speed.toFixed(1)}x (Edge rate ${edgeRate >= 0 ? '+' : ''}${edgeRate}%) · Pitch ${pitch >= 0 ? '+' : ''}${pitch}Hz` : 'Speed: ' + speed.toFixed(1) + 'x');
+    // Natural mode: neighbouring short cues are read as ONE phrase, so the intonation flows like a person talking
+    // instead of every 1-2 second cue starting and ending flat. Timing is shared back to the cues by length.
+    const items = []; subs.forEach(s => { const t = (s.translatedText || '').trim(); if (t) items.push({ t, tm: srtCueTimes(s), n: Math.max(1, countReadableChars(t)) }); });
+    const groups = [];
+    items.forEach(it => {
+      const g = groups[groups.length - 1];
+      if (natural && g && it.tm && g.last.tm && it.tm.start - g.last.tm.end < 1.2 && g.chars + it.t.length + 1 <= 160 && g.items.length < 6) { g.items.push(it); g.chars += it.t.length + 1; g.last = it; }
+      else groups.push({ items: [it], chars: it.t.length, last: it });
+    });
+    const gText = g => { const t = g.items.map(x => x.t).join(' '); return natural && !/[။၊.!?]$/.test(t) ? t + '။' : t; };
+    // trims the silence Edge adds around each clip and fades the edges, so clips join without clicks
+    const prepClip = (f, sr) => {
+      let a = 0, b = f.length - 1; while (a < b && Math.abs(f[a]) < 0.012) a++; while (b > a && Math.abs(f[b]) < 0.012) b--;
+      a = Math.max(0, a - Math.round(sr * 0.03)); b = Math.min(f.length - 1, b + Math.round(sr * 0.06));
+      const o = f.slice(a, b + 1), fi = Math.round(sr * 0.012), fo = Math.round(sr * 0.04);
+      for (let i = 0; i < fi && i < o.length; i++) o[i] *= i / fi;
+      for (let i = 0; i < fo && i < o.length; i++) o[o.length - 1 - i] *= i / fo;
+      return { f: o, sr };
+    };
+    const clips = new Array(groups.length).fill(null); let next = 0, done = 0, tNara = Date.now();
     async function worker() {
       for (;;) {
-        const i = next++; if (i >= total || ttsAborted) return;
-        const t = (subs[i].translatedText || '').trim();
-        if (t) try {
-          const { pcmBuffer, sampleRate } = await synthesizeChunk(t, voice);
+        const i = next++; if (i >= groups.length || ttsAborted) return;
+        genSet('Generating', done, groups.length, 'Speaking line ' + (i + 1));
+        try {
+          const { pcmBuffer, sampleRate } = await (nara ? NaraTTS.synth(gText(groups[i])) : synthesizeChunk(gText(groups[i]), voice));
           const i16 = new Int16Array(pcmBuffer, 0, pcmBuffer.byteLength >> 1), f = new Float32Array(i16.length);
-          for (let k = 0; k < i16.length; k++) f[k] = i16[k] / 32768; clips[i] = { f, sr: sampleRate };
-        } catch (e) { log(`#${i + 1} အသံ မထွက်: ${e.message}`); }
-        done++; bar(done / total * 0.8);
+          for (let k = 0; k < i16.length; k++) f[k] = i16[k] / 32768; clips[i] = natural ? prepClip(f, sampleRate) : { f, sr: sampleRate };
+        } catch (e) { log(`အပိုင်း ${i + 1} အသံ မထွက်: ${e.message}`); }
+        done++; prog('Step 4 · အသံထုတ်နေသည်', done / groups.length, done + ' / ' + groups.length + ' အပိုင်း');
+        genSet('Generating', done, groups.length, done < groups.length ? 'Speaking line ' + (done + 1) + (nara ? ' · ကျန်ခန့် ' + Math.max(1, Math.round((Date.now() - tNara) / done * (groups.length - done) / 60000)) + ' မိနစ်' : '') : 'Mixing...');
+        if (nara && (done === 1 || done % 5 === 0) && done < groups.length) { const left = (Date.now() - tNara) / done * (groups.length - done) / 60000; log('Nara: ' + done + '/' + groups.length + ' · ကျန်ခန့် ' + (left < 1 ? '<1' : Math.round(left)) + ' မိနစ်'); }
       }
     }
-    log('အသံထုတ်နေသည်... (' + voiceSelect.selectedOptions[0].text + ')');
-    await Promise.all(Array.from({ length: TTS_WORKERS }, worker));
+    genSet('Preparing', 0, groups.length, nara ? 'Nara voice ပြင်ဆင်နေသည်...' : '');
+    if (nara) { await NaraTTS.prepare(nara, setNaraBusy); setNaraSt(await naraStatus()); tNara = Date.now(); }
+    prog('Step 4 · အသံထုတ်နေသည်', 0, '0 / ' + groups.length + ' အပိုင်း');
+    genSet('Generating', 0, groups.length, 'Speaking line 1');
+    log('အသံထုတ်နေသည်... (' + (nara ? 'Nara · ' + $('#rsNara').selectedOptions[0].text : voiceSelect.selectedOptions[0].text) + ') · ' + groups.length + ' အပိုင်း' + (natural ? ' (ဆက်ဖတ်)' : ''));
+    await Promise.all(Array.from({ length: Math.min(nara ? 1 : TTS_WORKERS, groups.length) }, worker));
+    if (typeof setEdgeProsody === 'function') setEdgeProsody(0, 0);
     if (ttsAborted) return log('ရပ်လိုက်သည်');
     let cursor = 0; const place = []; ST.cues = []; ST.plan = [];
-    subs.forEach((sub, k) => {
-      const c = clips[k]; if (!c) return;
-      const t = srtCueTimes(sub), len = c.f.length / c.sr / speed, start = cursor, prev = ST.plan.length ? ST.plan[ST.plan.length - 1].vb : 0;
-      const va = t ? t.start : prev, vb = t ? t.end : va + len;
-      place.push({ c, start }); ST.cues.push({ a: start, b: start + len, text: sub.translatedText.trim() }); ST.plan.push({ o: start, len, va, vb }); cursor = start + len + pause;
+    groups.forEach((g, gi) => {
+      const c = clips[gi]; if (!c) return;
+      const gLen = c.f.length / c.sr / rate, tot = g.items.reduce((n, x) => n + x.n, 0); let off = 0;
+      place.push({ c, start: cursor });
+      g.items.forEach(it => {
+        const len = gLen * it.n / tot, prev = ST.plan.length ? ST.plan[ST.plan.length - 1].vb : 0, va = it.tm ? it.tm.start : prev, vb = it.tm ? it.tm.end : va + len;
+        ST.cues.push({ a: cursor + off, b: cursor + off + len, text: it.t }); ST.plan.push({ o: cursor + off, len, va, vb }); off += len;
+      });
+      cursor += gLen + pause;
     });
     const SR = 24000, secs = cursor + 1; if (secs > 3600) log('⚠ ၁ နာရီထက် ရှည်ရင် ဖုန်း memory မလောက်နိုင်ပါ');
     const oc = new OfflineAudioContext(1, Math.ceil(secs * SR), SR);
-    place.forEach(({ c, start }) => { const b = oc.createBuffer(1, c.f.length, c.sr); b.copyToChannel(c.f, 0); const s = oc.createBufferSource(); s.buffer = b; s.playbackRate.value = speed; s.connect(oc.destination); s.start(start); });
-    ST.mixed = await oc.startRendering(); bar(1);
+    let tail = oc.destination; // "warm" = a little low-end body, softer digital sibilance, gentle compression
+    if (warm) {
+      const lo = oc.createBiquadFilter(), hi = oc.createBiquadFilter(), cp = oc.createDynamicsCompressor(), mk = oc.createGain();
+      lo.type = 'lowshelf'; lo.frequency.value = 180; lo.gain.value = 2.5; hi.type = 'highshelf'; hi.frequency.value = 6500; hi.gain.value = -3;
+      cp.threshold.value = -24; cp.ratio.value = 3; cp.attack.value = 0.01; cp.release.value = 0.2; mk.gain.value = 1.25;
+      lo.connect(hi); hi.connect(cp); cp.connect(mk); mk.connect(oc.destination); tail = lo;
+    }
+    place.forEach(({ c, start }) => { const b = oc.createBuffer(1, c.f.length, c.sr); b.copyToChannel(c.f, 0); const s = oc.createBufferSource(); s.buffer = b; s.playbackRate.value = rate; s.connect(tail); s.start(start); });
+    prog('Step 4 · အသံ ပေါင်းစပ်နေသည်', null, 'ခဏစောင့်ပါ'); ST.mixed = await oc.startRendering(); prog('Step 4 · Voice Over ✓', 1, Math.round(cursor) + ' စက္ကန့်');
     const ch = ST.mixed.getChannelData(0), out = new Int16Array(ch.length);
     for (let k = 0; k < ch.length; k++) { const v = clamp(ch[k], -1, 1); out[k] = v < 0 ? v * 32768 : v * 32767; }
     const wav = createWavBlob(out.buffer, SR), srtBlob = new Blob([rebuildSrt(subs, { preserveIndex: true })], { type: 'text/plain;charset=utf-8'});
     if (ST.voUrl) URL.revokeObjectURL(ST.voUrl); ST.voUrl = URL.createObjectURL(wav); const au = $('#rsAudio'); au.src = ST.voUrl; au.hidden = false;
     const links = $('#rsVoLinks'); links.innerHTML = '';
     dlBtn(links, 'WAV ဒေါင်းလုဒ်', () => wav, 'voiceover.wav'); dlBtn(links, 'SRT ဒေါင်းလုဒ်', () => srtBlob, 'translated.srt');
-    mark(4); log(`✓ Voice over ပြီး (${place.length}/${total}) · ${Math.round(cursor)}s`);
+    mark(4); log(`✓ Voice over ပြီး (${place.length}/${groups.length} အပိုင်း) · ${Math.round(cursor)}s`);
+    voDone(nara ? $('#rsNara').selectedOptions[0].text : (voiceSelect.selectedOptions[0] || {}).text || 'Voice', (nara ? 'Nara' : edge ? 'Edge' : 'Gemini') + ' · ' + speed.toFixed(1) + 'x', wav, srtBlob);
   });
 
   // ---- 5 Render settings + painter (shared by preview and final render) ----
   const noise = document.createElement('canvas'); noise.width = noise.height = 256;
   { const g = noise.getContext('2d'), d = g.createImageData(256, 256); for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } g.putImageData(d, 0, 0); }
-  const LOOKS = { none: '', warm: 'sepia(.35) saturate(1.2)', cool: 'hue-rotate(-15deg) saturate(1.1)', bw: 'grayscale(1)', vivid: 'saturate(1.6) contrast(1.1)' };
+  const LOOKS = Object.fromEntries(FILTERS.map(([v, , css]) => [v, css]));
   const filterStr = () => [S.hue ? `hue-rotate(${S.hue}deg)` : '', LOOKS[S.look]].filter(Boolean).join(' ');
   const FONT = "Padauk,'Myanmar Text',Inter,sans-serif";
   // Subtitle fonts. Built-in ones are loaded from the fonts/ folder next to index.html, only when picked.
@@ -487,7 +851,10 @@
     return fontLoads[id];
   }
   // font string for the burned-in subtitles; falls back to the default look until the chosen font has loaded
-  const subFont = fs => { const f = fontOf(S.subFont); return f && (f.url || f.buf) && fontOk[f.id] ? `${f.w || 400} ${fs}px "rsf-${f.id}", ${FONT}` : `700 ${fs}px ${FONT}`; };
+  const fontFor = (id, fs) => { const f = fontOf(id); return f && (f.url || f.buf) && fontOk[f.id] ? `${f.w || 400} ${fs}px "rsf-${f.id}", ${FONT}` : `700 ${fs}px ${FONT}`; };
+  const subFont = fs => fontFor(S.subFont, fs);
+  const itemFont = (it, fs) => fontFor(it.font || 'def', fs);
+  function rrect(g, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   function wrap(g, text, maxW) {
     const lines = []; let cur = ''; const mk = /[\u102B-\u103E]/;
     for (const ch of text) { const t = cur + ch;
@@ -496,34 +863,112 @@
   }
   function bounds(it, W, H, g) {
     let w, h;
-    if (it.type === 'text') { const fs = H * 0.045 * it.size; g.font = `700 ${fs}px ${FONT}`; w = g.measureText(it.text).width; h = fs * 1.3; }
-    else if (it.type === 'img') { w = W * 0.25 * it.size; h = w * it.img.naturalHeight / (it.img.naturalWidth || 1); }
+    if (it.type === 'text') { const fs = H * 0.045 * it.size; g.font = itemFont(it, fs); w = g.measureText(it.text).width; h = fs * 1.3; }
+    else if (it.type === 'img') { w = W * 0.25 * it.size; h = it.shape === 'circle' ? w : w * it.img.naturalHeight / (it.img.naturalWidth || 1); }
     else { w = W * 0.6 * it.size; h = H * 0.12 * it.size; }
     return { x0: it.x * W - w / 2, y0: it.y * H - h / 2, x1: it.x * W + w / 2, y1: it.y * H + h / 2, w, h };
   }
+  // Text watermark: glides between random spots (a new target every ~5s, faster with Speed); same path in preview and render
+  const wmHash = (k, n) => { const x = Math.sin(k * 127.1 + n * 311.7) * 43758.5453; return x - Math.floor(x); };
+  const wmPt = k => [0.14 + 0.72 * wmHash(k, 1), 0.12 + 0.76 * wmHash(k, 2)];
+  function wmPos(t, ph = 0) {
+    const T = 5 / Math.max(0.2, S.wmSpeed / 100), k = Math.floor(t / T) + ph, f = t / T - Math.floor(t / T), e = f * f * (3 - 2 * f), a = wmPt(k), b = wmPt(k + 1);
+    return [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e];
+  }
+  // fine film grain: tile the noise and shift it on every painted frame; 'overlay' keeps the picture's brightness
+  function drawGrain(g, W, H) {
+    const k = Math.max(0.5, Math.min(W, H) / 640), x = Math.floor(Math.random() * 256), y = Math.floor(Math.random() * 256);
+    g.save(); g.globalCompositeOperation = 'overlay'; g.globalAlpha = S.grain / 100 * 0.6; g.scale(k, k); g.translate(-x, -y);
+    g.fillStyle = g.createPattern(noise, 'repeat'); g.fillRect(x, y, W / k, H / k); g.restore();
+  }
+  // ---- Fair Use: random zoom & motion (smooth in/out) + horizontal mirror; Frame border ----
+  const h01 = (k, n) => { let x = Math.imul(k + 1, 2654435761) ^ Math.imul(n + 7, 1597334677); x ^= x >>> 15; x = Math.imul(x, 2246822519); x ^= x >>> 13; return (x >>> 0) / 4294967296; };
+  const sstep = f => f * f * (3 - 2 * f);
+  // returns the extra zoom (>=1) and pan (fractions of the canvas) at time t
+  function fuMotion(t) {
+    const none = { z: 1, px: 0, py: 0 };
+    if (S.fu !== '1' || S.fuZoom !== '1' || t === undefined || !(S.fuPow > 1)) return none;
+    const smart = S.fuSmart === '1', N = smart ? clamp(Math.round(S.fuN), 2, 5) : 1, D = smart ? N * 2 : Math.max(0.5, S.fuDur), cyc = Math.max(S.fuInt, D);
+    const k = Math.floor(t / cyc), ph = t - k * cyc; if (ph >= D) return none;
+    const key = j => { // keyframe j of event k: zoom factor and pan target
+      if (j <= 0 || j >= N) return { z: 1, px: 0, py: 0 };
+      const z = 1 + (S.fuPow - 1) * (0.55 + 0.45 * h01(k * 8 + j, 3)), r = (z - 1) * 0.4;
+      return { z, px: (h01(k * 8 + j, 1) * 2 - 1) * r, py: (h01(k * 8 + j, 2) * 2 - 1) * r };
+    };
+    if (!smart) { // one smooth in-out: 0 -> peak -> 0
+      const e = Math.sin(Math.PI * ph / D), z = 1 + (S.fuPow - 1) * e, r = (z - 1) * 0.4;
+      return { z, px: (h01(k, 1) * 2 - 1) * r, py: (h01(k, 2) * 2 - 1) * r };
+    }
+    const u = ph / 2, j = Math.floor(u), e = sstep(u - j), a = key(j), b = key(j + 1);
+    return { z: a.z + (b.z - a.z) * e, px: a.px + (b.px - a.px) * e, py: a.py + (b.py - a.py) * e };
+  }
+  function drawFrameBorder(g, W, H) {
+    const m = Math.min(W, H), lw = Math.max(1, m * S.fbW / 100), gap = m * S.fbGap / 100;
+    g.save(); g.lineWidth = lw; g.strokeStyle = S.fbColor; g.lineJoin = 'miter';
+    g.strokeRect(gap + lw / 2, gap + lw / 2, W - 2 * gap - lw, H - 2 * gap - lw); g.restore();
+  }
   function paint(g, W, H, v, o) {
     const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return;
-    g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const f = filterStr();
+    g.canvas._subBox = null; g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const f = filterStr();
     if (S.fill === 'blur') { const s = Math.max(W / vw, H / vh); g.filter = (f ? f + ' ' : '') + `blur(${Math.round(W / 53)}px)`; g.drawImage(v, (W - vw * s) / 2, (H - vh * s) / 2, vw * s, vh * s); }
     g.filter = f || 'none';
-    const s2 = (S.fill === 'crop' ? Math.max(W / vw, H / vh) : Math.min(W / vw, H / vh)) * S.zoom / 100, dw = vw * s2, dh = vh * s2;
-    g.save(); if (o.mirror) { g.translate(W, 0); g.scale(-1, 1); } g.drawImage(v, (W - dw) / 2 + S.mx / 100 * W, (H - dh) / 2 + S.my / 100 * H, dw, dh); g.restore(); g.filter = 'none';
-    if (S.grain > 0) { g.globalAlpha = S.grain / 100 * 0.35; g.drawImage(noise, Math.random() * 128, Math.random() * 128, 128, 128, 0, 0, W, H); g.globalAlpha = 1; }
+    const fm = fuMotion(o.t), s2 = (S.fill === 'crop' ? Math.max(W / vw, H / vh) : Math.min(W / vw, H / vh)) * S.zoom / 100 * fm.z, dw = vw * s2, dh = vh * s2;
+    const flip = o.mirror || (S.fu === '1' && S.fuMir === '1');
+    g.save(); if (flip) { g.translate(W, 0); g.scale(-1, 1); } g.drawImage(v, (W - dw) / 2 + S.mx / 100 * W + fm.px * W, (H - dh) / 2 + S.my / 100 * H + fm.py * H, dw, dh); g.restore(); g.filter = 'none';
+    if (S.grain > 0) drawGrain(g, W, H);
+    if (S.fb === '1') drawFrameBorder(g, W, H);
     S.items.forEach(it => { if (it.type !== 'blur') return; const b = bounds(it, W, H, g); g.save(); g.beginPath(); g.rect(b.x0, b.y0, b.w, b.h); g.clip(); g.filter = `blur(${Math.round(W / 40)}px)`; g.drawImage(g.canvas, 0, 0); g.restore(); });
     g.textAlign = 'center'; g.lineJoin = 'round';
     S.items.forEach(it => {
       if (it.type === 'blur') return; g.globalAlpha = it.op; const b = bounds(it, W, H, g);
-      if (it.type === 'img') g.drawImage(it.img, b.x0, b.y0, b.w, b.h);
-      else { const fs = H * 0.045 * it.size; g.font = `700 ${fs}px ${FONT}`; g.lineWidth = fs / 5; g.strokeStyle = it.color === '#000000' ? '#fff' : '#000'; g.fillStyle = it.color; g.strokeText(it.text, it.x * W, b.y1 - fs * 0.3); g.fillText(it.text, it.x * W, b.y1 - fs * 0.3); }
+      if (it.type === 'img') {
+        const iw = it.img.naturalWidth, ih = it.img.naturalHeight;
+        g.save();
+        if (it.shape === 'circle') { g.beginPath(); g.ellipse(b.x0 + b.w / 2, b.y0 + b.h / 2, b.w / 2, b.h / 2, 0, 0, Math.PI * 2); g.clip(); const m = Math.min(iw, ih); g.drawImage(it.img, (iw - m) / 2, (ih - m) / 2, m, m, b.x0, b.y0, b.w, b.h); }
+        else if (it.shape === 'rounded') { rrect(g, b.x0, b.y0, b.w, b.h, Math.min(b.w, b.h) * 0.18); g.clip(); g.drawImage(it.img, b.x0, b.y0, b.w, b.h); }
+        else g.drawImage(it.img, b.x0, b.y0, b.w, b.h);
+        g.restore();
+      }
+      else { const fs = H * 0.045 * it.size; g.font = itemFont(it, fs); g.lineWidth = fs / 5; g.strokeStyle = it.color === '#000000' ? '#fff' : '#000'; g.fillStyle = it.color; g.strokeText(it.text, it.x * W, b.y1 - fs * 0.3); g.fillText(it.text, it.x * W, b.y1 - fs * 0.3); }
       g.globalAlpha = 1;
     });
-    if (o.sel && S.sel >= 0 && S.items[S.sel]) { const b = bounds(S.items[S.sel], W, H, g); g.save(); g.setLineDash([8, 6]); g.lineWidth = 2; g.strokeStyle = '#ff7a2f'; g.strokeRect(b.x0, b.y0, b.w, b.h); g.restore(); }
-    if (o.text) {
-      const fs = Math.round(H * (H > W ? 0.03 : 0.042) * S.subSize / 100), lh = fs * 1.35;
-      g.font = subFont(fs); g.lineJoin = 'round'; g.lineWidth = fs * S.subStrokeW / 20; g.strokeStyle = S.subStroke; g.fillStyle = S.subColor;
-      const lines = wrap(g, o.text, W * 0.9); let y = H * S.subY / 100 - (lines.length - 1) * lh;
-      lines.forEach(l => { if (S.subStrokeW > 0) g.strokeText(l, W / 2, y); g.fillText(l, W / 2, y); y += lh; });
+    if (S.wm === '1' && S.wmText && o.t !== undefined) {
+      const fs = H * 0.05 * S.wmSize / 100, [px, py] = wmPos(o.t);
+      g.save(); g.globalAlpha = S.wmOp / 100; g.font = `700 ${fs}px ${FONT}`; g.textAlign = 'center'; g.lineJoin = 'round';
+      const hw = g.measureText(S.wmText).width / 2 + 8, x = clamp(px * W, hw, W - hw), y = clamp(py * H, fs, H - fs * 0.4);
+      g.lineWidth = fs / 10; g.strokeStyle = 'rgba(0,0,0,.65)'; g.fillStyle = '#fff'; g.strokeText(S.wmText, x, y); g.fillText(S.wmText, x, y); g.restore();
     }
+    if (S.wmLogo === '1' && S.wmLogoImg && o.t !== undefined) {
+      const im = S.wmLogoImg, lw = W * 0.16 * S.wmSize / 100, lh = lw * im.naturalHeight / (im.naturalWidth || 1), [qx, qy] = wmPos(o.t, 7);
+      g.save(); g.globalAlpha = S.wmOp / 100; g.drawImage(im, clamp(qx * W - lw / 2, 4, W - lw - 4), clamp(qy * H - lh / 2, 4, H - lh - 4), lw, lh); g.restore();
+    }
+    if (o.sel && S.sel >= 0 && S.items[S.sel]) { const b = bounds(S.items[S.sel], W, H, g); g.save(); g.setLineDash([8, 6]); g.lineWidth = 2; g.strokeStyle = '#ff7a2f'; g.strokeRect(b.x0, b.y0, b.w, b.h); g.restore(); }
+    if (o.text) drawSubtitle(g, W, H, o.text);
+  }
+  function drawSubtitle(g, W, H, text) {
+    const bg = S.subBg, fs = Math.round(H * (H > W ? 0.03 : 0.042) * S.subSize / 100), lh = fs * (bg === 'none' ? 1.35 : 1.6);
+    g.save(); g.textAlign = 'center'; g.font = subFont(fs); g.lineJoin = 'round'; g.lineWidth = fs * S.subStrokeW / 20; g.strokeStyle = S.subStroke;
+    const lines = wrap(g, text, W * (bg === 'none' ? 0.9 : 0.86)); let y = H * S.subY / 100 - (lines.length - 1) * lh;
+    // room for tall Myanmar marks above and stacked letters below the baseline
+    const m = lines.map(l => { const t = g.measureText(l); return { w: t.width, up: Math.max(t.actualBoundingBoxAscent || 0, fs * 0.95), down: Math.max(t.actualBoundingBoxDescent || 0, fs * 0.4) }; });
+    const px = fs * 0.45, py = fs * 0.14, edge = fs * 0.15, wide = Math.min(W, Math.max(...m.map(q => q.w)) + px * 2), last = m.length - 1;
+    // wherever it is dragged, the subtitle is never cut off at an edge
+    y += Math.max(0, m[0].up + py + edge - y);
+    y -= Math.max(0, y + last * lh + m[last].down + py + edge - H);
+    const cx = clamp(W * S.subX / 100, wide / 2, W - wide / 2), top = y - m[0].up - py, bottom = y + last * lh + m[last].down + py;
+    g.canvas._subBox = { x0: cx - wide / 2, x1: cx + wide / 2, y0: top, y1: bottom, cx, base: y + last * lh };
+    if (bg !== 'none') {
+      // all shapes go into one path and are filled once, so overlapping lines do not get darker
+      g.beginPath();
+      const shape = (x, yy, w, h, r) => { g.moveTo(x + r, yy); g.arcTo(x + w, yy, x + w, yy + h, r); g.arcTo(x + w, yy + h, x, yy + h, r); g.arcTo(x, yy + h, x, yy, r); g.arcTo(x, yy, x + w, yy, r); g.closePath(); };
+      if (bg === 'line') m.forEach((q, i) => { const w = Math.min(W, q.w + px * 2); shape(clamp(cx - w / 2, 0, W - w), y + i * lh - q.up - py, w, q.up + q.down + py * 2, fs * 0.25); });
+      else if (bg === 'box') shape(cx - wide / 2, top, wide, bottom - top, fs * 0.35);
+      else g.rect(0, top, W, bottom - top);
+      g.globalAlpha = S.subBgOp / 100; g.fillStyle = S.subBgColor; g.fill(); g.globalAlpha = 1;
+    }
+    g.fillStyle = S.subColor;
+    lines.forEach(l => { if (S.subStrokeW > 0) g.strokeText(l, cx, y); g.fillText(l, cx, y); y += lh; });
+    g.restore();
   }
   const rnd = k => ((k * 2654435761) >>> 0) % 100 < 45;
   const mirrorAt = k => S.mirror === 'full' || (S.mirror === 'random' && rnd(k));
@@ -532,14 +977,116 @@
     return [(rw >= rh ? L : Math.round(L * rw / rh)) & ~1, (rw >= rh ? Math.round(L * rh / rw) : L) & ~1];
   }
 
+  // ---- custom thumbnail: an image from the phone, shown at the very start of the rendered video ----
+  const CV_BG = { dark: 'rgba(0,0,0,.65)', red: '#e5322d', white: 'rgba(255,255,255,.92)' };
+  // break points: after a space, or before a new Myanmar syllable (never between a consonant and its asat / stacked letter)
+  const CV_BREAK = /(?<= )|(?=(?<!္)[က-အဣ-ဪဿ၌-၏](?!့?[်္]))/;
+  function cvLayout(g, it, W, H) {
+    const fs = Math.min(W, H) * 0.11 * it.size / 100, lh = fs * 1.6, max = W * 0.92, lines = [];
+    g.font = fontFor(it.font, fs);
+    it.text.trim().split('\n').forEach(row => {
+      let cur = '';
+      row.split(CV_BREAK).forEach(unit => {
+        if (cur && g.measureText((cur + unit).trimEnd()).width > max) { lines.push(cur.trimEnd()); cur = ''; }
+        cur += unit;
+        while (g.measureText(cur.trimEnd()).width > max && [...cur].length > 1) { // one very long word
+          const ch = [...cur]; let n = ch.length - 1; while (n > 1 && g.measureText(ch.slice(0, n).join('')).width > max) n--;
+          lines.push(ch.slice(0, n).join('')); cur = ch.slice(n).join('');
+        }
+      });
+      lines.push(cur.trimEnd());
+    });
+    const w = Math.max(...lines.map(l => g.measureText(l).width)) + fs * 0.6, h = lines.length * lh + fs * 0.2;
+    return { fs, lh, lines, w, h, x0: it.x * W - w / 2, y0: it.y * H - h / 2 };
+  }
+  function drawCoverTexts(g, W, H, showSel) {
+    S.coverTexts.forEach((it, i) => {
+      if (!it.text.trim()) return;
+      const b = cvLayout(g, it, W, H), cx = it.x * W, ly = n => b.y0 + b.fs * 0.1 + b.lh * (n + 0.5);
+      g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      if (CV_BG[it.bg]) { g.fillStyle = CV_BG[it.bg]; rrect(g, b.x0, b.y0, b.w, b.h, b.fs * 0.3); g.fill(); }
+      if (it.strokeW > 0) { g.lineWidth = b.fs * it.strokeW / 30; g.strokeStyle = it.stroke; b.lines.forEach((l, n) => g.strokeText(l, cx, ly(n))); }
+      g.fillStyle = it.color; b.lines.forEach((l, n) => g.fillText(l, cx, ly(n)));
+      if (showSel && i === S.cvSel) { g.setLineDash([8, 6]); g.lineWidth = 2; g.strokeStyle = '#ff7a2f'; g.strokeRect(b.x0, b.y0, b.w, b.h); }
+      g.restore();
+    });
+  }
+  function cvPanel() { // keep the editor controls in step with the selected text
+    const it = S.coverTexts[S.cvSel], src = it || S.cvStyle;
+    $('#rsCvEdit').hidden = !it; $('#rsCvNew').hidden = !it;
+    if ($('#rsCvText').value !== (it ? it.text : '')) $('#rsCvText').value = it ? it.text : '';
+    $$('.cv-cd').forEach(box => { const k = box.dataset.k; box.querySelectorAll('span').forEach(x => x.classList.toggle('on', x.dataset.c === src[k])); box.querySelector('input').value = src[k]; });
+    $$('[data-cv]').forEach(i => { const k = i.dataset.cv; i.value = src[k]; $('[data-cvo="' + k + '"]').textContent = src[k] + (k === 'size' ? '%' : ''); });
+    $('#rsCvBg').value = src.bg; $('#rsCvFont').value = fontOf(src.font) ? src.font : 'def';
+  }
+  function cvSelect(i) { // texts left empty are dropped when the selection moves away
+    const next = S.coverTexts[i];
+    S.coverTexts = S.coverTexts.filter(t => t === next || t.text.trim()); S.cvSel = next ? S.coverTexts.indexOf(next) : -1; cvPanel(); drawPrev();
+  }
+  const cvApply = (k, val) => { const it = S.coverTexts[S.cvSel]; if (!it) return; it[k] = val; S.cvStyle[k] = val; cvPanel(); drawPrev(); dirty(); };
+  const coverOnScreen = () => !!S.cover && pv.paused && !$('.rs-panel[data-t="thumb"]').hidden;
+  $('#rsCvText').addEventListener('input', e => {
+    const val = e.target.value; let it = S.coverTexts[S.cvSel];
+    if (!it) { if (!val.trim()) return; const y = [0.8, 0.2, 0.5][S.coverTexts.length % 3]; it = { ...S.cvStyle, text: val, x: 0.5, y }; S.coverTexts.push(it); S.cvSel = S.coverTexts.length - 1; }
+    it.text = val; pv.pause(); cvPanel(); drawPrev(); dirty(); loadFont(it.font).then(drawPrev);
+  });
+  $('#rsCvNew').addEventListener('click', () => { cvSelect(-1); $('#rsCvText').focus(); });
+  $('#rsCvDel').addEventListener('click', () => { if (S.coverTexts[S.cvSel]) { S.coverTexts.splice(S.cvSel, 1); S.cvSel = -1; cvPanel(); drawPrev(); dirty(); } });
+  $$('.cv-cd').forEach(box => {
+    box.querySelectorAll('span').forEach(x => click(x, () => cvApply(box.dataset.k, x.dataset.c)));
+    box.querySelector('input').addEventListener('input', e => cvApply(box.dataset.k, e.target.value));
+  });
+  $$('[data-cv]').forEach(i => i.addEventListener('input', () => cvApply(i.dataset.cv, +i.value)));
+  $('#rsCvBg').addEventListener('change', e => cvApply('bg', e.target.value));
+  $('#rsCvFont').addEventListener('change', async e => { const id = e.target.value; cvApply('font', id); await loadFont(id); drawPrev(); });
+  function drawCover(g, W, H, showSel) {
+    const im = S.cover, iw = im.naturalWidth, ih = im.naturalHeight;
+    const put = k => g.drawImage(im, (W - iw * k) / 2, (H - ih * k) / 2, iw * k, ih * k);
+    g.save(); g.filter = 'none'; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    if (S.coverFit === 'fit') { g.filter = `blur(${Math.round(W / 40)}px) brightness(.65)`; put(Math.max(W / iw, H / ih)); g.filter = 'none'; put(Math.min(W / iw, H / ih)); }
+    else put(Math.max(W / iw, H / ih));
+    g.restore();
+    drawCoverTexts(g, W, H, showSel);
+  }
+  const coverCanvas = L => { const [W, H] = dims(L), c = document.createElement('canvas'); c.width = W; c.height = H; drawCover(c.getContext('2d'), W, H); return c; };
+  function clearCover() { S.cover = null; S.coverTexts = []; S.cvSel = -1; cvPanel(); ST.coverBlob = null; $('#rsCover').value = ''; $('#rsCoverBox').hidden = true; }
+  function setCover(blob) {
+    return new Promise(done => {
+      const u = URL.createObjectURL(blob), img = new Image();
+      img.onload = () => { URL.revokeObjectURL(u); S.cover = img; ST.coverBlob = blob; $('#rsCoverBox').hidden = false; drawPrev(); done(true); };
+      img.onerror = () => { URL.revokeObjectURL(u); $('#rsCover').value = ''; log('✗ ဒီပုံကို ဖွင့်မရပါ — JPG / PNG / WEBP ပုံ ရွေးပါ'); done(false); };
+      img.src = u;
+    });
+  }
+  const dirty = () => { if (window.History2) window.History2.recapDirty(); };
+  $('#rsCover').addEventListener('change', async e => { const f = e.target.files[0]; if (f && await setCover(f)) { log('✓ Thumbnail ထည့်ပြီး — Start render နှိပ်ရင် ဗီဒီယိုထဲ ပါသွားမယ်'); dirty(); } });
+  $('#rsCoverDel').addEventListener('click', () => { clearCover(); drawPrev(); dirty(); });
+  $('#rsCoverDl').addEventListener('click', () => { if (S.cover) coverCanvas({ 480: 854, 720: 1280, 1080: 1920 }[S.size]).toBlob(b => { if (b) saveBlob(b, 'thumbnail.jpg'); else log('✗ Thumbnail ဖိုင် မထုတ်နိုင်ပါ'); }, 'image/jpeg', 0.92); });
+
   // ---- live preview (drag overlays with a finger / mouse) ----
   const pv = document.createElement('video'); pv.playsInline = true; pv.muted = true; pv.preload = 'auto';
   const pc = $('#rsPrev'), pg = pc.getContext('2d'); let praf = 0, seeking = false, drag = null;
+  const subTabOpen = () => !$('.rs-panel[data-t="sub"]').hidden;
+  function drawSubGuides() {
+    const b = pc._subBox, moving = !!(drag && drag.sub); if (!b || !(moving || (subTabOpen() && pv.paused))) return;
+    pg.save(); pg.lineWidth = 2; pg.strokeStyle = '#ff7a2f'; pg.setLineDash([8, 6]); pg.strokeRect(b.x0 + 1, b.y0, b.x1 - b.x0 - 2, b.y1 - b.y0);
+    if (moving && S.subX === 50) { pg.strokeStyle = '#22d3ee'; pg.beginPath(); pg.moveTo(pc.width / 2, 0); pg.lineTo(pc.width / 2, pc.height); pg.stroke(); }
+    pg.restore();
+  }
+  // set a position through its slider, so the number, the saved style and the preview all follow
+  const setSubPos = (k, val) => { const i = $('input[data-k="' + k + '"]'); i.value = Math.round(val); i.dispatchEvent(new Event('input')); };
+  function grabSubtitle(e, px, py) {
+    const b = pc._subBox; if (!b) return false;
+    const pad = 12 * pc.width / (pc.getBoundingClientRect().width || pc.width); // easier to catch with a finger
+    if (px < b.x0 - pad || px > b.x1 + pad || py < b.y0 - pad || py > b.y1 + pad) return false;
+    drag = { sub: true, dx: px - b.cx, dy: py - b.base }; select(-1); pc.setPointerCapture(e.pointerId); drawPrev(); return true;
+  }
   function drawPrev() {
     if (!pv.videoWidth || $('#rsPage').hidden) return;
     const [W, H] = dims(640); if (pc.width !== W || pc.height !== H) { pc.width = W; pc.height = H; }
     const t = pv.currentTime, k = S.sub === '1' ? ST.plan.findIndex(x => t >= x.va && t < x.vb) : -1;
-    paint(pg, W, H, pv, { mirror: mirrorAt(Math.max(k, 0)), text: k >= 0 ? ST.cues[k].text : '', sel: true });
+    if (coverOnScreen()) drawCover(pg, W, H, true); else paint(pg, W, H, pv, { mirror: mirrorAt(Math.max(k, 0)), text: k >= 0 ? ST.cues[k].text : (S.sub === '1' && pv.paused && !$('.rs-panel[data-t="sub"]').hidden ? 'စာတန်းထိုး နမူနာ စာသား' : ''), sel: true, t });
+    if (!coverOnScreen()) drawSubGuides();
     const d = pv.duration || 1; if (!seeking) $('#rsSeek').value = Math.round(t / d * 1000); $('#rsT').textContent = fmtT(t) + ' / ' + fmtT(d);
   }
   const ploop = () => { drawPrev(); praf = pv.paused ? 0 : requestAnimationFrame(ploop); };
@@ -550,36 +1097,100 @@
   $('#rsPP').addEventListener('click', () => { if (!pv.videoWidth) return log('⚠ ဗီဒီယို အရင်ရွေးပါ'); pv.paused ? pv.play() : pv.pause(); });
   $('#rsSeek').addEventListener('input', () => { seeking = true; pv.currentTime = $('#rsSeek').value / 1000 * (pv.duration || 0); });
   $('#rsFS').addEventListener('click', () => { if (pc.requestFullscreen) pc.requestFullscreen(); });
-  const select = i => { S.sel = i; const it = S.items[i]; $('#rsSelBox').hidden = !it; if (it) { $('#rsSelName').textContent = it.type === 'text' ? '“' + it.text + '”' : it.type === 'img' ? 'Photo' : 'Blur box'; $('#rsItSize').value = it.size; $('#rsItOp').value = it.op; $('#rsItOp').disabled = it.type === 'blur'; } drawPrev(); };
+  const select = i => { S.sel = i; const it = S.items[i]; $('#rsSelBox').hidden = !it; if (it) { $('#rsSelName').textContent = it.type === 'text' ? '“' + it.text + '”' : it.type === 'img' ? 'Photo' : 'Blur box'; $('#rsItSize').value = it.size; $('#rsItOp').value = it.op; $('#rsItOp').disabled = it.type === 'blur'; if (it.type === 'text') txtFontSel.value = it.font || 'def'; if (it.type === 'img') $('#rsShape').value = it.shape || 'rect'; } drawPrev(); };
   const pos = e => { const r = pc.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * pc.width, (e.clientY - r.top) / r.height * pc.height]; };
   pc.addEventListener('pointerdown', e => {
-    const [px, py] = pos(e);
+    if (coverOnScreen()) { // drag the thumbnail texts
+      const [px, py] = pos(e);
+      for (let i = S.coverTexts.length - 1; i >= 0; i--) {
+        const it = S.coverTexts[i]; if (!it.text.trim()) continue; const b = cvLayout(pg, it, pc.width, pc.height);
+        if (px >= b.x0 && px <= b.x0 + b.w && py >= b.y0 && py <= b.y0 + b.h) { drag = { cover: it, dx: px - it.x * pc.width, dy: py - it.y * pc.height }; pc.setPointerCapture(e.pointerId); cvSelect(i); return; }
+      }
+      return cvSelect(-1);
+    }
+    const [px, py] = pos(e), overlayFirst = !$('.rs-panel[data-t="overlay"]').hidden;
+    if (!overlayFirst && grabSubtitle(e, px, py)) return;
     for (let i = S.items.length - 1; i >= 0; i--) { const b = bounds(S.items[i], pc.width, pc.height, pg);
       if (px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1) { select(i); drag = { dx: px - S.items[i].x * pc.width, dy: py - S.items[i].y * pc.height }; pc.setPointerCapture(e.pointerId); return; } }
+    if (overlayFirst && grabSubtitle(e, px, py)) return;
     select(-1);
   });
-  pc.addEventListener('pointermove', e => { if (!drag || S.sel < 0) return; const [px, py] = pos(e), it = S.items[S.sel]; it.x = clamp((px - drag.dx) / pc.width, 0, 1); it.y = clamp((py - drag.dy) / pc.height, 0, 1); drawPrev(); });
-  ['pointerup', 'pointercancel'].forEach(n => pc.addEventListener(n, () => { drag = null; }));
+  pc.addEventListener('pointermove', e => { if (drag && drag.sub) { const [mx, my] = pos(e), x = (mx - drag.dx) / pc.width * 100; setSubPos('subY', (my - drag.dy) / pc.height * 100); setSubPos('subX', Math.abs(x - 50) < 3 ? 50 : x); return; } if (drag && drag.cover) { const [mx, my] = pos(e); drag.cover.x = clamp((mx - drag.dx) / pc.width, 0, 1); drag.cover.y = clamp((my - drag.dy) / pc.height, 0, 1); return drawPrev(); } if (!drag || S.sel < 0) return; const [px, py] = pos(e), it = S.items[S.sel]; it.x = clamp((px - drag.dx) / pc.width, 0, 1); it.y = clamp((py - drag.dy) / pc.height, 0, 1); drawPrev(); });
+  ['pointerup', 'pointercancel'].forEach(n => pc.addEventListener(n, () => { if (drag && drag.cover) dirty(); const wasSub = drag && drag.sub; drag = null; if (wasSub) drawPrev(); }));
 
   // ---- settings tabs / tiles / sliders ----
-  $$('.rs-tab').forEach(t => click(t, () => { $$('.rs-tab').forEach(x => x.classList.toggle('on', x === t)); $$('.rs-panel').forEach(p => { p.hidden = p.dataset.t !== t.dataset.t; }); }));
+  $$('.rs-tab').forEach(t => click(t, () => { $$('.rs-tab').forEach(x => x.classList.toggle('on', x === t)); $$('.rs-panel').forEach(p => { p.hidden = p.dataset.t !== t.dataset.t; }); drawPrev(); }));
   $('.rs-tab').classList.add('on');
   $$('.rs-tiles').forEach(box => { const k = box.dataset.k, paintOn = () => box.querySelectorAll('.rs-tile').forEach(x => x.classList.toggle('on', x.dataset.v === S[k]));
-    box.querySelectorAll('.rs-tile').forEach(x => click(x, () => { S[k] = x.dataset.v; paintOn(); drawPrev(); })); paintOn(); });
+    box._paint = paintOn; box.querySelectorAll('.rs-tile').forEach(x => click(x, () => { S[k] = x.dataset.v; paintOn(); if (k === 'subBg') { $('#rsSubBgOpt').hidden = S.subBg === 'none'; saveStyle(); } drawPrev(); if (k === 'quality') safeLsSet('neoyangon_recap_quality', S.quality); if (k === 'quality' || k === 'size' || k === 'ratio') showQEst(); })); paintOn(); });
+  showQEst();
+  // ---- Frame border + Fair Use: show/hide sub options, remember on this phone ----
+  const FX_KEYS = ['fb', 'fbColor', 'fbW', 'fbGap', 'fu', 'fuMir', 'fuZoom', 'fuSmart', 'fuN', 'fuInt', 'fuDur', 'fuPow'], FX_KEY = 'neoyangon_recap_fx';
+  let fxBoot = true;
+  const fuUI = () => {
+    const on = S.fu === '1', z = on && S.fuZoom === '1', sm = z && S.fuSmart === '1';
+    $('#rsFuBox').hidden = !on; $('#rsFuZ').hidden = !z; $('#rsFuN').hidden = !sm; $('#rsFuDurW').hidden = sm;
+    $('#rsFuInfo').textContent = 'Smart: ' + S.fuN + ' step × 2s = ' + S.fuN * 2 + 's (Duration အလိုအလျောက်)';
+    drawPrev();
+  };
+  const saveFx = () => { if (!fxBoot) safeLsSet(FX_KEY, JSON.stringify(Object.fromEntries(FX_KEYS.map(k => [k, S[k]])))); };
+  $$('.rs-panel[data-t="frame"], .rs-panel[data-t="fairuse"]').forEach(p => ['click', 'input', 'keydown'].forEach(ev => p.addEventListener(ev, () => setTimeout(() => { fuUI(); saveFx(); }, 0))));
   $$('input[data-k]').forEach(i => { const k = i.dataset.k, lab = $('[data-o="' + k + '"]'), show = () => { if (lab) lab.textContent = i.value + i.dataset.u; };
     i.addEventListener('input', () => { S[k] = +i.value; show(); drawPrev(); }); show(); });
   $$('select[data-k]').forEach(s => s.addEventListener('change', () => { S[s.dataset.k] = s.value; drawPrev(); }));
   $$('[data-reset]').forEach(b => b.addEventListener('click', () => b.dataset.reset.split(',').forEach(k => { const i = $('input[data-k="' + k + '"]'); i.value = k === 'zoom' ? 100 : 0; i.dispatchEvent(new Event('input')); })));
+  (() => { // restore Frame border + Fair Use settings
+    let saved = {}; try { saved = JSON.parse(safeLsGet(FX_KEY) || '{}') || {}; } catch (err) { /* ignore */ }
+    ['fb', 'fu', 'fuMir', 'fuZoom', 'fuSmart'].forEach(k => { if (saved[k] === '0' || saved[k] === '1') S[k] = saved[k]; $('.rs-tiles[data-k="' + k + '"]')._paint(); });
+    if (typeof saved.fbColor === 'string' && /^#[0-9a-f]{6}$/i.test(saved.fbColor)) S.fbColor = saved.fbColor; // the colour dots are painted by the .rs-cd block further down
+    ['fbW', 'fbGap', 'fuN', 'fuInt', 'fuDur', 'fuPow'].forEach(k => { const i = $('input[data-k="' + k + '"]'); if (saved[k] !== undefined && Number.isFinite(+saved[k])) { i.value = saved[k]; i.dispatchEvent(new Event('input')); } });
+    fxBoot = false; fuUI();
+  })();
+  // ---- LOOK: Grain / Hue / Filter ----
+  let lkTab = 'grain';
+  const lkText = k => k === 'grain' ? String(S.grain) : (S.hue > 0 ? '+' : S.hue < 0 ? '−' : '') + Math.abs(S.hue) + '°';
+  const lkSet = (k, val) => { const i = $('[data-lkr="' + k + '"]'); S[k] = clamp(Math.round(+val), +i.min, +i.max); i.value = S[k]; $('[data-num="' + k + '"]').textContent = lkText(k); drawPrev(); };
+  const lkMark = () => $$('.lk-f').forEach(b => { const on = b.dataset.f === S.look; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  // thumbnails show the current frame of the user's own video with each filter applied
+  function lkThumbs() {
+    if (lkTab !== 'filter') return;
+    $$('.lk-f').forEach(b => {
+      const c = b.querySelector('canvas'), g = c.getContext('2d'), W = c.width, H = c.height;
+      g.filter = LOOKS[b.dataset.f] || 'none';
+      if (pv.videoWidth && pv.readyState >= 2) { const k = Math.max(W / pv.videoWidth, H / pv.videoHeight), w = pv.videoWidth * k, h = pv.videoHeight * k; g.drawImage(pv, (W - w) / 2, (H - h) / 2, w, h); }
+      else { const gr = g.createLinearGradient(0, 0, W, H); ['#1d4e89', '#7fb3d5', '#e8b98a', '#a4452f', '#26331f'].forEach((col, i) => gr.addColorStop(i / 4, col)); g.fillStyle = gr; g.fillRect(0, 0, W, H); }
+      g.filter = 'none';
+    });
+  }
+  $$('.lk-sg').forEach(b => b.addEventListener('click', () => {
+    lkTab = b.dataset.lk; $$('.lk-sg').forEach(x => x.classList.toggle('on', x === b)); $$('.lk-view').forEach(v => { v.hidden = v.dataset.view !== lkTab; }); $('.lk').scrollTop = 0; lkThumbs();
+  }));
+  $$('[data-lkr]').forEach(i => { i.addEventListener('input', () => lkSet(i.dataset.lkr, i.value)); lkSet(i.dataset.lkr, 0); });
+  $$('.lk-step').forEach(b => b.addEventListener('click', () => lkSet(b.dataset.for, S[b.dataset.for] + +b.dataset.step)));
+  $$('.lk-f').forEach(b => b.addEventListener('click', () => { S.look = b.dataset.f; lkMark(); drawPrev(); }));
+  $('.lk-reset').addEventListener('click', () => { if (lkTab === 'filter') { S.look = 'none'; lkMark(); drawPrev(); } else lkSet(lkTab, 0); });
+  click($('.rs-tab[data-t="look"]'), lkThumbs);
+  pv.addEventListener('seeked', lkThumbs);
+  lkMark();
+  $('#rsSubPosReset').addEventListener('click', () => { setSubPos('subY', 92); setSubPos('subX', 50); });
   $$('.rs-dot').forEach(d => d.addEventListener('click', () => { S.color = d.dataset.c; const it = S.items[S.sel]; if (it && it.type === 'text') { it.color = S.color; drawPrev(); } }));
   // ---- subtitle style: font + colours (saved on this phone) ----
-  const STYLE_KEY = 'neoyangon_recap_substyle', STYLE_KEYS = ['subFont', 'subColor', 'subStroke', 'subStrokeW', 'subSize', 'subY'];
+  const STYLE_KEY = 'neoyangon_recap_substyle', STYLE_KEYS = ['subFont', 'subColor', 'subStroke', 'subStrokeW', 'subSize', 'subY', 'subBg', 'subBgColor', 'subBgOp', 'subX'];
   let booting = true; // do not overwrite the saved style while it is still being restored
   const saveStyle = () => { if (!booting) safeLsSet(STYLE_KEY, JSON.stringify(Object.fromEntries(STYLE_KEYS.map(k => [k, S[k]])))); };
-  const fontSel = $('#rsFont');
+  const fontSel = $('#rsFont'), txtFontSel = $('#rsTxtFont');
   const buildFontSel = () => {
-    fontSel.innerHTML = ''; FONTS.forEach(f => { const o = document.createElement('option'); o.value = f.id; o.textContent = f.name + (f.user ? ' (ကိုယ်ပိုင်)' : ''); fontSel.appendChild(o); });
+    fontSel.innerHTML = ''; txtFontSel.innerHTML = ''; $('#rsCvFont').innerHTML = '';
+    FONTS.forEach(f => { const label = f.name + (f.user ? ' (ကိုယ်ပိုင်)' : ''); [fontSel, txtFontSel, $('#rsCvFont')].forEach(s => { const o = document.createElement('option'); o.value = f.id; o.textContent = label; s.appendChild(o); }); });
     if (!fontOf(S.subFont)) S.subFont = 'def'; fontSel.value = S.subFont; $('#rsFontDel').hidden = !(fontOf(S.subFont) || {}).user;
+    if (!fontOf(S.txtFont)) S.txtFont = 'def'; const cur = S.items[S.sel]; txtFontSel.value = cur && cur.type === 'text' && fontOf(cur.font) ? cur.font : S.txtFont;
+    const ct = S.coverTexts[S.cvSel] || S.cvStyle; $('#rsCvFont').value = fontOf(ct.font) ? ct.font : 'def';
   };
+  txtFontSel.addEventListener('change', async () => {
+    S.txtFont = txtFontSel.value; const it = S.items[S.sel]; if (it && it.type === 'text') it.font = S.txtFont;
+    drawPrev(); await loadFont(S.txtFont); drawPrev();
+  });
+  $('#rsShape').addEventListener('change', e => { S.imgShape = e.target.value; const it = S.items[S.sel]; if (it && it.type === 'img') it.shape = S.imgShape; drawPrev(); });
   const pickFont = async id => { S.subFont = id; buildFontSel(); drawPrev(); await loadFont(id); drawPrev(); saveStyle(); };
   fontSel.addEventListener('change', () => pickFont(fontSel.value));
 
@@ -601,19 +1212,21 @@
     await pickFont('def'); log('Font ဖျက်ပြီး: ' + f.name);
   });
 
-  $$('.rs-cd').forEach(box => {
+  $$('.rs-cd:not(.cv-cd)').forEach(box => {
     const k = box.dataset.k, inp = box.querySelector('input'), paint = () => { box.querySelectorAll('span').forEach(x => x.classList.toggle('on', x.dataset.c === S[k])); inp.value = S[k]; };
     const setC = c => { S[k] = c; paint(); drawPrev(); saveStyle(); };
     box.querySelectorAll('span').forEach(x => click(x, () => setC(x.dataset.c)));
     inp.addEventListener('input', () => setC(inp.value)); box._paint = paint; paint();
   });
-  ['subStrokeW', 'subSize', 'subY'].forEach(k => $('input[data-k="' + k + '"]').addEventListener('input', saveStyle));
+  ['subStrokeW', 'subSize', 'subY', 'subBgOp', 'subX'].forEach(k => $('input[data-k="' + k + '"]').addEventListener('input', saveStyle));
   (() => { // restore the saved style
     let saved = {}; try { saved = JSON.parse(safeLsGet(STYLE_KEY) || '{}') || {}; } catch (err) { /* ignore */ }
-    ['subColor', 'subStroke'].forEach(k => { if (typeof saved[k] === 'string') S[k] = saved[k]; });
+    if (['line', 'box', 'bar'].includes(saved.subBg)) S.subBg = saved.subBg;
+    $('.rs-tiles[data-k="subBg"]')._paint(); $('#rsSubBgOpt').hidden = S.subBg === 'none';
+    ['subColor', 'subStroke', 'subBgColor'].forEach(k => { if (typeof saved[k] === 'string') S[k] = saved[k]; });
     const wantFont = typeof saved.subFont === 'string' ? saved.subFont : 'def';
-    ['subStrokeW', 'subSize', 'subY'].forEach(k => { const i = $('input[data-k="' + k + '"]'); if (saved[k] !== undefined && Number.isFinite(+saved[k])) { i.value = saved[k]; i.dispatchEvent(new Event('input')); } });
-    $$('.rs-cd').forEach(b => b._paint());
+    ['subStrokeW', 'subSize', 'subY', 'subBgOp', 'subX'].forEach(k => { const i = $('input[data-k="' + k + '"]'); if (saved[k] !== undefined && Number.isFinite(+saved[k])) { i.value = saved[k]; i.dispatchEvent(new Event('input')); } });
+    $$('.rs-cd:not(.cv-cd)').forEach(b => b._paint());
     const boot = list => {
       if (!booting) return; (list || []).forEach(r => { if (!fontOf(r.id)) FONTS.push({ id: r.id, name: r.name, buf: r.buf, w: 400, user: true }); });
       if (fontOf(wantFont)) S.subFont = wantFont; booting = false; buildFontSel(); if (S.subFont !== 'def') pickFont(S.subFont);
@@ -623,9 +1236,22 @@
   buildFontSel();
 
   const add = it => { S.items.push(Object.assign({ x: 0.5, y: 0.5, size: 1, op: 1 }, it)); select(S.items.length - 1); };
-  $('#rsAddTxt').addEventListener('click', () => { const t = $('#rsTxt').value.trim(); if (t) { add({ type: 'text', text: t, color: S.color, y: 0.1 }); $('#rsTxt').value = ''; } });
+  $('#rsWmText').addEventListener('input', e => { S.wmText = e.target.value; wmSum(); drawPrev(); });
+  const sheetEl = $('#rsWmSheet'), wmSum = () => { const a = []; if (S.wm === '1') a.push('Text' + (S.wmText ? ' “' + S.wmText + '”' : '')); if (S.wmLogo === '1') a.push('Logo'); $('#rsWmSum').textContent = a.length ? a.join(' · ') : 'Off'; };
+  const wmShow = on => { sheetEl.hidden = !on; if (!on) wmSum(); };
+  click($('#rsWmOpen'), () => wmShow(true)); click($('#rsWmX'), () => wmShow(false)); $('#rsWmDone').addEventListener('click', () => wmShow(false));
+  sheetEl.addEventListener('click', e => { if (e.target === sheetEl) wmShow(false); });
+  $('#rsWmOn').addEventListener('change', e => { S.wm = e.target.checked ? '1' : '0'; wmSum(); drawPrev(); });
+  $('#rsLgOn').disabled = true;
+  $('#rsLgOn').addEventListener('change', e => { S.wmLogo = e.target.checked ? '1' : '0'; wmSum(); drawPrev(); });
+  $('#rsLgFile').addEventListener('change', e => {
+    const f = e.target.files[0]; if (!f) return; const img = new Image();
+    img.onload = () => { S.wmLogoImg = img; $('#rsLgOn').disabled = false; $('#rsLgOn').checked = true; S.wmLogo = '1'; $('#rsLgHint').textContent = f.name; wmSum(); drawPrev(); };
+    img.src = URL.createObjectURL(f);
+  });
+  $('#rsAddTxt').addEventListener('click', async () => { const t = $('#rsTxt').value.trim(); if (t) { add({ type: 'text', text: t, color: S.color, y: 0.1, font: S.txtFont }); $('#rsTxt').value = ''; await loadFont(S.txtFont); drawPrev(); } });
   $('#rsAddBlur').addEventListener('click', () => add({ type: 'blur', y: 0.9 }));
-  $('#rsImg').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; const img = new Image(); img.onload = () => add({ type: 'img', img, size: 0.8 }); img.src = URL.createObjectURL(f); });
+  $('#rsImg').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; const img = new Image(); img.onload = () => add({ type: 'img', img, size: 0.8, shape: S.imgShape }); img.src = URL.createObjectURL(f); });
   $('#rsItSize').addEventListener('input', e => { if (S.items[S.sel]) { S.items[S.sel].size = +e.target.value; drawPrev(); } });
   $('#rsItOp').addEventListener('input', e => { if (S.items[S.sel]) { S.items[S.sel].op = +e.target.value; drawPrev(); } });
   $('#rsItDel').addEventListener('click', () => { if (S.sel >= 0) { S.items.splice(S.sel, 1); select(-1); } });
@@ -634,8 +1260,9 @@
   run('#rsRender', async () => {
     if (!ST.file) return log('⚠ ဗီဒီယို မရှိပါ (Step 1)'); if (!ST.mixed) return log('⚠ Voice Over အရင်လုပ်ပါ (Step 4)');
     if (typeof MediaRecorder === 'undefined') throw new Error('ဒီ browser မှာ MediaRecorder မရှိပါ (Chrome သုံးပါ)');
-    pv.pause(); await loadFont(S.subFont); await document.fonts.ready; const L = { 480: 854, 720: 1280, 1080: 1920 }[S.size], BR = { 480: 2.5e6, 720: 4e6, 1080: 8e6 }[S.size], [W, H] = dims(L);
+    prog('Step 5 · ပြင်ဆင်နေသည်', null, 'ဖောင့် / ဗီဒီယို load လုပ်နေသည်'); pv.pause(); await loadFont(S.subFont); for (const id of new Set([...S.items.filter(x => x.type === 'text').map(x => x.font || 'def'), ...S.coverTexts.map(x => x.font)])) await loadFont(id); await document.fonts.ready; const L = { 480: 854, 720: 1280, 1080: 1920 }[S.size], [W, H] = dims(L), BR = vBits(W, H), AB = qOf().ab;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+    const intro = S.cover ? +S.coverDur : 0; if (intro) drawCover(g, W, H); // the very first recorded frame is the thumbnail
     const v = document.createElement('video'); v.playsInline = true; v.preload = 'auto'; v.src = ST.url;
     await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('ဗီဒီယို ဖွင့်မရပါ')); });
     const ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume(); const dest = ac.createMediaStreamDestination();
@@ -645,7 +1272,8 @@
     if (mf) { ms = ac.createBufferSource(); ms.buffer = await ac.decodeAudioData(await mf.arrayBuffer()); ms.loop = true; const gn = ac.createGain(); gn.gain.value = S.musicVol; ms.connect(gn); gn.connect(dest); }
     const stream = cv.captureStream(30); dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
     const mime = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m)) || '';
-    const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: BR } : { videoBitsPerSecond: BR });
+    const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: BR, audioBitsPerSecond: AB } : { videoBitsPerSecond: BR, audioBitsPerSecond: AB });
+    log('Quality: ' + S.quality + ' · ' + W + '×' + H + ' · ' + (BR / 1e6).toFixed(1) + ' Mbps'); safeLsSet('neoyangon_recap_quality', S.quality);
     const parts = []; rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
     const plan = ST.plan, cues = ST.cues, last = plan[plan.length - 1], total = last ? last.o + last.len : 1; let pi = -1, t0 = 0, ended = false;
     let wake = null; try { wake = await navigator.wakeLock.request('screen'); } catch (e) { /* optional */ }
@@ -657,11 +1285,16 @@
       while (pi + 1 < plan.length && ot >= plan[pi + 1].o) { const p = plan[++pi]; v.playbackRate = clamp((p.vb - p.va) / p.len, 0.5, 3); if (Math.abs(v.currentTime - p.va) > 0.6) v.currentTime = p.va; }
       if (ot > total + 0.3) return finish();
       const cu = S.sub === '1' ? cues.find(x => ot >= x.a && ot < x.b) : null;
-      paint(g, W, H, v, { mirror: mirrorAt(Math.max(pi, 0)), text: cu ? cu.text : '', sel: false }); bar(clamp(ot / total, 0, 1)); requestAnimationFrame(frame);
+      paint(g, W, H, v, { mirror: mirrorAt(Math.max(pi, 0)), text: cu ? cu.text : '', sel: false, t: Math.max(ot, 0) }); prog('Step 5 · Render', clamp(ot / total, 0, 1), fmtT(Math.max(ot, 0)) + ' / ' + fmtT(total) + ' · ကျန် ' + fmtT(Math.max(total - ot, 0))); requestAnimationFrame(frame);
     }
     log('Render စတင်ပြီ — စာမျက်နှာကို မပိတ်ပါနဲ့'); rec.start(1000);
-    t0 = ac.currentTime + 0.15; vs.start(t0); ms && ms.start(t0); await v.play(); frame();
-    await done; if (wake) wake.release(); ac.close(); btn.hidden = true;
+    t0 = ac.currentTime + 0.15 + intro; vs.start(t0); ms && ms.start(t0 - intro); // narration waits for the thumbnail; music starts with it
+    if (intro) {
+      if (plan.length && Math.abs(v.currentTime - plan[0].va) > 0.6) v.currentTime = plan[0].va;
+      await new Promise(ok => { const hold = () => { if (ended || ac.currentTime >= t0) return ok(); drawCover(g, W, H); prog('Step 5 · Thumbnail ထည့်နေသည်', null, intro + 's'); requestAnimationFrame(hold); }; hold(); });
+    }
+    if (!ended) { await v.play(); frame(); }
+    await done; if (wake) wake.release(); ac.close(); btn.hidden = true; prog('Step 5 · ဖိုင် ပြင်ဆင်နေသည်', null, 'ဗီဒီယိုကို ပေါင်းစည်းနေသည်');
     const type = rec.mimeType || mime || 'video/webm', ext = type.includes('mp4') ? 'mp4' : 'webm'; let vblob = new Blob(parts, { type: type.split(';')[0] });
     if (!vblob.size) throw new Error('Render ထွက်လာတဲ့ဖိုင် ဗလာဖြစ်နေသည် — ပြန်ကြိုးစားပါ');
     if (ext === 'mp4') { // Chrome's recorder writes a fragmented MP4 -> VN / CapCut read a wrong (very short) duration; rewrite it as a normal MP4
@@ -669,11 +1302,11 @@
       catch (err) { log('⚠ MP4 ပြင်မရပါ (' + ((err && err.message) || err) + ') — မူရင်းဖိုင်ကို သုံးမည်'); }
     } else log('⚠ ဒီ browser က WebM ပဲ ထုတ်ပေးတယ် — VN / CapCut မှာ duration မှားနိုင်ပါတယ် (Chrome ကို update လုပ်ပါ)');
     if (ST.outUrl) URL.revokeObjectURL(ST.outUrl); ST.outUrl = URL.createObjectURL(vblob);
-    const out = $('#rsOut'); out.innerHTML = ''; const pvid = document.createElement('video'); pvid.controls = true; pvid.playsInline = true; pvid.src = ST.outUrl; out.appendChild(pvid);
+    const out = $('#rsOut'); out.innerHTML = ''; const pvid = document.createElement('video'); pvid.controls = true; pvid.playsInline = true; if (intro) pvid.poster = coverCanvas(640).toDataURL('image/jpeg', 0.85); pvid.src = ST.outUrl; out.appendChild(pvid);
     const lk = document.createElement('div'); lk.className = 'rs-links'; out.appendChild(lk);
     dlBtn(lk, 'ဗီဒီယို ဒေါင်းလုဒ် (.' + ext + ')', () => vblob, 'recap.' + ext);
     dlBtn(lk, 'SRT ဒေါင်းလုဒ်', () => new Blob([rebuildSrt(ST.subs, { preserveIndex: true })], { type: 'text/plain;charset=utf-8' }), 'translated.srt');
-    mark(5); log('✓ Render ပြီး');
+    mark(5); prog('Step 5 · Render ✓', 1, (vblob.size / 1048576).toFixed(1) + ' MB'); log('✓ Render ပြီး');
   });
 
   // ---- History hooks: save / reopen a project (used by history.js) ----
@@ -682,9 +1315,11 @@
       if (!ST.file && !ST.subs.length) return null;
       if (!ST.hid) ST.hid = 'recap-' + Date.now();
       try { if (pv.videoWidth) { const c = document.createElement('canvas'); c.width = 320; c.height = Math.round(320 * pv.videoHeight / pv.videoWidth); c.getContext('2d').drawImage(pv, 0, 0, c.width, c.height); ST.thumb = c.toDataURL('image/jpeg', 0.7); } } catch (e) { /* no frame yet */ }
+      if (S.cover) { const c = coverCanvas(320); ST.thumb = c.toDataURL('image/jpeg', 0.7); }
       const blobOf = async u => { try { return u ? await (await fetch(u)).blob() : null; } catch (e) { return null; } };
       const n = Object.keys(ST.done).length;
       return { id: ST.hid, tool: 'recap', title: ST.file ? ST.file.name.replace(/\.[^.]+$/, '') : 'Untitled Project', meta: n + '/5 steps', dur: ST.dur, w: ST.w, h: ST.h, done: { ...ST.done }, thumb: ST.thumb || '',
+        cover: ST.coverBlob || null, coverDur: S.coverDur, coverFit: S.coverFit, coverTexts: S.coverTexts.filter(t => t.text.trim()).map(t => ({ ...t })),
         subs: JSON.parse(JSON.stringify(ST.subs)), plan: ST.plan, cues: ST.cues, vo: await blobOf(ST.voUrl), out: await blobOf(ST.outUrl),
         src: ST.file && ST.file.size <= 120 * 1048576 ? ST.file : null, srcName: ST.file ? ST.file.name : '' };
     },
@@ -701,6 +1336,13 @@
         try { const ac = new (window.AudioContext || window.webkitAudioContext)(); ST.mixed = await ac.decodeAudioData(await rec.vo.arrayBuffer()); ac.close(); } catch (e) { log('⚠ အသံ ပြန်ဖွင့်မရပါ: ' + e.message); }
       }
       if (rec.out) { if (ST.outUrl) URL.revokeObjectURL(ST.outUrl); ST.outUrl = URL.createObjectURL(rec.out); const out = $('#rsOut'); out.innerHTML = ''; const v = document.createElement('video'); v.controls = true; v.playsInline = true; v.src = ST.outUrl; out.appendChild(v); }
+      clearCover(); S.coverDur = rec.coverDur || '0.5'; S.coverFit = rec.coverFit || 'crop';
+      ['coverDur', 'coverFit'].forEach(k => $$('.rs-tiles[data-k="' + k + '"] .rs-tile').forEach(x => x.classList.toggle('on', x.dataset.v === S[k])));
+      if (rec.cover && await setCover(rec.cover)) {
+        S.coverTexts = (rec.coverTexts || []).map(t => ({ ...t })); S.cvSel = -1; cvPanel();
+        for (const t of S.coverTexts) await loadFont(t.font);
+        drawPrev();
+      }
       renderSegs(); refreshList(); log('✓ History ကနေ project ပြန်ဖွင့်ပြီး');
     }
   };
