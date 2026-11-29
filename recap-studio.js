@@ -194,7 +194,7 @@
           <div class="rs-wmrow" id="rsWmOpen" tabindex="0"><div><b>Watermarks</b><small id="rsWmSum">Off</small></div><i class="fa-solid fa-chevron-right"></i></div></div>
       </div>
       <div class="rs-tabs rs-ibar">${[['ratio', 'RATIO'], ['thumb', 'THUMBNAIL'], ['size', 'SIZE'], ['quality', 'QUALITY'], ['move', 'MOVE'], ['zoom', 'ZOOM'], ['fill', 'FILL'], ['mirror', 'MIRROR'], ['frame', 'FRAME'], ['fairuse', 'FAIR USE'], ['look', 'LOOK'], ['overlay', 'OVERLAY'], ['music', 'MUSIC'], ['sub', 'SUBTITLE'], ['extras', 'EXTRAS']].map(([t, n]) => `<div class="rs-tab" data-t="${t}" tabindex="0"><i class="fa-solid ${({ ratio: 'fa-crop-simple', thumb: 'fa-photo-film', size: 'fa-image', quality: 'fa-gauge-high', move: 'fa-up-down-left-right', zoom: 'fa-magnifying-glass-plus', fill: 'fa-border-all', mirror: 'fa-table-columns', frame: 'fa-vector-square', fairuse: 'fa-expand', look: 'fa-wand-magic-sparkles', overlay: 'fa-layer-group', music: 'fa-music', sub: 'fa-closed-captioning', extras: 'fa-sliders' })[t]}"></i><span>${n}</span></div>`).join('')}</div>
-      <button id="rsRender" class="rs-btn">Start render</button><button id="rsStopR" class="rs-btn" hidden>Stop</button>
+      <div class="rs-act2"><button id="rsRender" class="rs-btn rs-big"><i class="fa-solid fa-play"></i> Start render</button><button id="rsStopR" class="rs-btn rs-big rs-stop" disabled><i class="fa-solid fa-stop"></i> Stop</button></div>
       <div class="rs-note">ဗီဒီယိုကို အသံအလိုက် အမြန်/အနှေး ညှိထုတ်မှာမို့ အရှည်က အသံအရှည်အတိုင်း ဖြစ်ပါမယ်။ Render ပြီးတဲ့အထိ ဒီစာမျက်နှာကို ဖွင့်ထားပါ။</div>
       <h4 class="rs-h4">Output</h4><div id="rsOut"><div class="rs-note">Render ပြီးရင် ရလဒ်ဗီဒီယို ဒီမှာ ပေါ်မယ်။</div></div></section>
   </div>
@@ -1750,7 +1750,7 @@
     const parts = []; rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
     const plan = ST.plan, cues = ST.cues, last = plan[plan.length - 1], total = last ? last.o + last.len : 1; let pi = -1, t0 = 0, ended = false;
     let wake = null; try { wake = await navigator.wakeLock.request('screen'); } catch (e) { /* optional */ }
-    const btn = $('#rsStopR'); btn.hidden = false;
+    const btn = $('#rsStopR'); btn.disabled = false;
     const finish = () => { if (ended) return; ended = true; v.pause(); try { vs.stop(); ms && ms.stop(); } catch (e) { /* stopped */ } rec.stop(); };
     btn.onclick = finish; v.onended = finish; const done = new Promise(ok => { rec.onstop = ok; });
     function frame() {
@@ -1769,7 +1769,7 @@
       await new Promise(ok => { const hold = () => { if (ended || ac.currentTime >= t0) return ok(); drawCover(g, W, H); prog('Step 5 · Thumbnail ထည့်နေသည်', null, intro + 's'); requestAnimationFrame(hold); }; hold(); });
     }
     if (!ended) { await v.play(); frame(); }
-    await done; if (wake) wake.release(); ac.close(); btn.hidden = true; prog('Step 5 · ဖိုင် ပြင်ဆင်နေသည်', null, 'ဗီဒီယိုကို ပေါင်းစည်းနေသည်');
+    await done; if (wake) wake.release(); ac.close(); btn.disabled = true; prog('Step 5 · ဖိုင် ပြင်ဆင်နေသည်', null, 'ဗီဒီယိုကို ပေါင်းစည်းနေသည်');
     const type = rec.mimeType || mime || 'video/webm', ext = type.includes('mp4') ? 'mp4' : 'webm'; let vblob = new Blob(parts, { type: type.split(';')[0] });
     if (!vblob.size) throw new Error('Render ထွက်လာတဲ့ဖိုင် ဗလာဖြစ်နေသည် — ပြန်ကြိုးစားပါ');
     if (ext === 'mp4') { // Chrome's recorder writes a fragmented MP4 -> VN / CapCut read a wrong (very short) duration; rewrite it as a normal MP4
