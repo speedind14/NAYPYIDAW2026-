@@ -254,6 +254,12 @@ if (typeof window !== 'undefined') window.Mp4Split = Mp4Split;
     #episodeView .ep-item{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:12px;background:var(--tint)}
     #episodeView .ep-item.ok em{color:#16a34a}#episodeView .ep-item.err em{color:#dc2626}#episodeView .ep-item em{font-style:normal;font-weight:600}
     #episodeView .ep-note{font-size:12.5px;color:var(--mute);text-align:center}
+    html[data-theme] #episodeView #epGo,html[data-theme] #episodeView #epStop,html[data-theme] #episodeView #epChange,html[data-theme] #episodeView .ep-item button{display:flex;align-items:center;justify-content:center;gap:8px;font-weight:700;border:0!important;color:#fff!important;cursor:pointer}
+    html[data-theme] #episodeView #epGo{background:var(--grad)!important;min-height:54px;border-radius:999px!important;font-size:17px;box-shadow:0 8px 22px rgba(229,50,45,.35)!important}
+    html[data-theme] #episodeView #epStop{background:linear-gradient(135deg,#7f1d1d,#dc2626)!important;min-height:54px;border-radius:999px!important;box-shadow:0 8px 22px rgba(220,38,38,.3)!important}
+    html[data-theme] #episodeView #epChange{background:transparent!important;color:var(--b2)!important;border:1.5px solid var(--b2)!important;border-radius:999px!important;padding:0 18px;min-height:38px}
+    html[data-theme] #episodeView .ep-item button{background:var(--grad)!important;border-radius:999px!important;padding:0 14px}
+    html[data-theme] #episodeView #epGo:disabled,html[data-theme] #episodeView #epStop:disabled{opacity:.4;box-shadow:none!important;cursor:not-allowed}
     #episodeView .ep-chk{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink)}
   </style>
   <main class="relative z-20 w-full mx-auto flex-grow"><div class="ep-wrap">
