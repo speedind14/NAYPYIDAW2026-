@@ -17,6 +17,14 @@
   // ---- shared by the Step 5 SRT editor (5b) and drawPrev ----
   const X = { on: false, t: 0, pi: 0, sel: -1, undo: [], zoom: 40, playing: false };
   let xPage = () => {};
+  // SRT Edit / Render WITHOUT a voice-over: the (edited) video is the timeline, cue times = edited-video times, plan = one 1:1 piece.
+  const noVo = () => !ST.mixed;
+  function vplan() {
+    if (!noVo() || !ST.file) return false;
+    const d = edDur() || ST.dur || 0; if (!(d > 0)) return false;
+    if (!ST.plan.length || (ST.vplanAuto && (ST.plan.length !== 1 || Math.abs(ST.plan[0].len - d) > 0.01))) { ST.plan = [{ o: 0, len: d, va: 0, vb: d }]; ST.vplanAuto = true; }
+    return ST.plan.length > 0;
+  }
   const xText = () => { const c = ST.cues.find(q => X.t >= q.a && X.t < q.b); return c ? c.text : ''; };
   const x_srtT = t => { const ms = Math.round(Math.max(0, t) * 1000), p = (n, l = 2) => String(n).padStart(l, '0'); return p(Math.floor(ms / 3600000)) + ':' + p(Math.floor(ms / 60000) % 60) + ':' + p(Math.floor(ms / 1000) % 60) + ',' + p(ms % 1000, 3); };
   const x_toSrt = cs => cs.map((c, i) => (i + 1) + '\n' + x_srtT(c.a) + ' --> ' + x_srtT(c.b) + '\n' + c.text + '\n').join('\n');
@@ -29,7 +37,7 @@
   const vBits = (W, H) => Math.round(clamp(W * H * 30 * qOf().bpp, 0.5e6, 14e6));
   function showQEst() {
     const n = $('#rsQEst'); if (!n) return;
-    const [W, H] = dims({ 480: 854, 720: 1280, 1080: 1920 }[S.size] || 1280), bits = vBits(W, H) + qOf().ab, sec = ST.mixed ? ST.mixed.duration : 0;
+    const [W, H] = dims({ 480: 854, 720: 1280, 1080: 1920 }[S.size] || 1280), bits = vBits(W, H) + qOf().ab, sec = ST.mixed ? ST.mixed.duration : (ST.file ? edDur() : 0);
     n.textContent = 'ခန့်မှန်း bitrate ≈ ' + (bits / 1e6).toFixed(1) + ' Mbps' + (sec ? ' · ဖိုင်ဆိုဒ် ≈ ' + Math.round(bits * sec / 8 / 1e6) + ' MB (' + fmtT(sec) + ')' : ' · Voice Over ပြီးရင် ဖိုင်ဆိုဒ် ခန့်မှန်းပြမယ်');
   }
   const sel = (k, label, vals) => `<label>${label}<select class="rs-in" data-k="${k}">${vals.map(([v, t]) => opt(v, t)).join('')}</select></label>`;
@@ -1330,7 +1338,9 @@
     if (!pv.videoWidth || $('#rsPage').hidden) return;
     const [W, H] = dims(640); if (pc.width !== W || pc.height !== H) { pc.width = W; pc.height = H; }
     const t = s2e(pv.currentTime), k = S.sub === '1' ? ST.plan.findIndex(x => t >= x.va && t < x.vb) : -1;
-    if (coverOnScreen()) drawCover(pg, W, H, true); else paint(pg, W, H, pv, { mirror: mirrorAt(Math.max(X.on ? X.pi : k, 0)), text: X.on ? xText() : k >= 0 && ST.cues[k] ? ST.cues[k].text : (S.sub === '1' && pv.paused && !$('.rs-panel[data-t="sub"]').hidden ? 'စာတန်းထိုး နမူနာ စာသား' : ''), sel: !X.on, t });
+    const smp = S.sub === '1' && pv.paused && !$('.rs-panel[data-t="sub"]').hidden ? 'စာတန်းထိုး နမူနာ စာသား' : '';
+    const cuV = S.sub === '1' && noVo() ? ST.cues.find(q => t >= q.a && t < q.b) : null;
+    if (coverOnScreen()) drawCover(pg, W, H, true); else paint(pg, W, H, pv, { mirror: mirrorAt(Math.max(X.on ? X.pi : k, 0)), text: X.on ? xText() : noVo() ? (cuV ? cuV.text : smp) : k >= 0 && ST.cues[k] ? ST.cues[k].text : smp, sel: !X.on, t });
     if (!coverOnScreen()) drawSubGuides();
     const d = edDur() || pv.duration || 1; if (!seeking) $('#rsSeek').value = Math.round(t / d * 1000); $('#rsT').textContent = fmtT(t) + ' / ' + fmtT(d);
   }
@@ -1535,21 +1545,22 @@
         <div class="x-c" id="xC"><div class="x-rul" id="xRul"></div><div class="x-lbl">SRT</div><div class="x-trk" id="xSub"></div><div class="x-lbl">VIDEO</div><div class="x-trk v" id="xVid"></div><div class="x-lbl">VOICE</div><canvas class="x-wave" id="xWave" height="36"></canvas></div>
         <i class="x-sp" id="xSpR"></i></div></div></div>
       <div class="x-tools"><div id="xSplit" tabindex="0"><i class="fa-solid fa-scissors"></i>Split</div><div id="xMerge" tabindex="0"><i class="fa-solid fa-link"></i>Merge</div><div id="xDel" class="dg" tabindex="0"><i class="fa-solid fa-trash"></i>Delete</div><div id="xAdd" tabindex="0"><i class="fa-solid fa-plus"></i>Add</div></div>
-      <div class="x-tools"><div id="xUndo" tabindex="0"><i class="fa-solid fa-rotate-left"></i>Undo</div><div id="xDl" tabindex="0"><i class="fa-solid fa-download"></i>SRT save</div><div id="xUp" tabindex="0"><i class="fa-solid fa-file-import"></i>SRT import</div><div id="xVid1" tabindex="0"><i class="fa-solid fa-film"></i>Video (Step 1)</div></div>
+      <div class="x-tools"><div id="xUndo" tabindex="0"><i class="fa-solid fa-rotate-left"></i>Undo</div><div id="xDl" tabindex="0"><i class="fa-solid fa-download"></i>SRT save</div><div id="xUp" tabindex="0"><i class="fa-solid fa-file-import"></i>SRT import</div><div id="xVid1" tabindex="0"><i class="fa-solid fa-film"></i>Video import</div></div>
       <div id="xSel" hidden>
         <label>စာတန်း စာသား<textarea id="xTxt" class="rs-in" rows="2" aria-label="စာတန်း စာသား"></textarea></label>
         <div class="rs-row"><label>Start (s)<input id="xA" class="rs-in" type="number" step="0.1" inputmode="decimal"></label><label>End (s)<input id="xB" class="rs-in" type="number" step="0.1" inputmode="decimal"></label></div>
         <div class="x-tools"><div id="xAm" tabindex="0">Start −0.1</div><div id="xAp" tabindex="0">Start +0.1</div><div id="xBm" tabindex="0">End −0.1</div><div id="xBp" tabindex="0">End +0.1</div></div>
         <div class="x-tools" style="grid-template-columns:1fr 1fr"><div id="xMm" tabindex="0">◀ ရွှေ့ −0.1</div><div id="xMp" tabindex="0">ရွှေ့ +0.1 ▶</div></div>
       </div>
-      <p class="rs-note" id="xMsg"></p>
+      <p class="rs-note" id="xMode"></p><p class="rs-note" id="xMsg"></p>
       <h4 class="rs-h4">SRT စာရင်း</h4><div class="x-list" id="xList"></div>
       <details id="xRawD"><summary>SRT ဖိုင်စာသားကို တိုက်ရိုက်ပြင်ရန်</summary><textarea id="xRaw" class="rs-in" rows="9" spellcheck="false" aria-label="SRT စာသား"></textarea><div class="x-tools" style="grid-template-columns:1fr 1fr"><div id="xRawOk" tabindex="0"><i class="fa-solid fa-check"></i>Apply</div><div id="xRawRe" tabindex="0"><i class="fa-solid fa-arrows-rotate"></i>ပြန်ယူ</div></div></details>
       <input id="xImp" type="file" accept=".srt,.txt,text/plain" hidden>`;
-    sec.appendChild(ed);
+    const rh = document.createElement('h4'); rh.className = 'rs-h4'; rh.id = 'xRH'; rh.hidden = true; rh.textContent = 'Render settings (Step 5 နဲ့ တူတူ) — Video + SRT နဲ့ output ထုတ်ရန်';
+    sec.insertBefore(ed, wrap); sec.insertBefore(rh, wrap);
 
     const tl = $('#xTl'), C = $('#xC'), esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const total = () => { const P = ST.plan[ST.plan.length - 1], Q = ST.cues[ST.cues.length - 1]; return Math.max(ST.mixed ? ST.mixed.duration : 0, Q ? Q.b : 0, P ? P.o + P.len : 0, 1); };
+    const total = () => { vplan(); const P = ST.plan[ST.plan.length - 1], Q = ST.cues[ST.cues.length - 1]; return Math.max(ST.mixed ? ST.mixed.duration : 0, Q ? Q.b : 0, P ? P.o + P.len : 0, 1); };
     const half = () => Math.max(40, Math.round(tl.clientWidth / 2));
     const msg = t => { $('#xMsg').textContent = t || ''; };
     const dirty = () => { if (window.History2) History2.recapDirty(); };
@@ -1675,17 +1686,26 @@
     $('#xRawD').addEventListener('toggle', () => { if ($('#xRawD').open) $('#xRaw').value = x_toSrt(ST.cues); });
     click($('#xRawRe'), () => { $('#xRaw').value = x_toSrt(ST.cues); });
     click($('#xRawOk'), () => applyCues(parse($('#xRaw').value), 'Apply လုပ်ပြီး'));
-    click($('#xVid1'), () => { stop(); show(false); go(1); });
+    click($('#xVid1'), () => { stop(); $('#rsFile').click(); });
 
     // ---- play: the voice-over drives the clock, the video follows the plan (like the final render) ----
-    function stop() { X.playing = false; cancelAnimationFrame(X.raf); if (X.A) X.A.pause(); if (!pv.paused) pv.pause(); setIc('play'); }
+    function stop() { X.playing = false; cancelAnimationFrame(X.raf); if (X.A) X.A.pause(); if (!pv.paused) pv.pause(); pv.muted = true; setIc('play'); }
+    function loopV() {
+      if (!X.playing) return; if (!gapFix(pv)) return stop();
+      const t = clamp(s2e(pv.currentTime), 0, total()); X.t = t; scrollTo(t); xTime(); const c = cueAt(t); if (c >= 0 && c !== X.sel) select(c, false);
+      drawPrev(); if (pv.ended || t >= total() - 0.02) return stop(); X.raf = requestAnimationFrame(loopV);
+    }
+    function playVideo() {
+      vplan(); const t = X.t >= total() - 0.05 ? 0 : X.t; pv.muted = false; pv.playbackRate = 1; pv.currentTime = e2s(t);
+      pv.play().then(() => { X.playing = true; setIc('pause'); loopV(); }).catch(err => { pv.muted = true; msg('⚠ Play မရပါ: ' + err.message); });
+    }
     function loop() {
       if (!X.playing) return; const t = X.A.currentTime; X.t = t; scrollTo(t); xTime(); const i = planIdx(t), c = cueAt(t); if (c >= 0 && c !== X.sel) select(c, false);
       if (i >= 0) { X.pi = i; const p = ST.plan[i], sv = srcAt(i, t), rate = clamp((p.vb - p.va) / Math.max(p.len, 1e-6), 0.5, 3); if (Math.abs(pv.currentTime - sv) > 0.4) pv.currentTime = sv; if (pv.playbackRate !== rate) pv.playbackRate = rate; if (pv.paused) pv.play().catch(() => {}); } else if (!pv.paused) pv.pause();
       drawPrev(); if (X.A.ended || t >= total() - 0.02) return stop(); X.raf = requestAnimationFrame(loop);
     }
     click($('#xPlay'), () => {
-      if (X.playing) return stop(); if (!ST.voUrl || !ST.mixed) return msg('⚠ Voice Over (Step 4) အရင်လုပ်ပါ');
+      if (X.playing) return stop(); if (!ST.file) return msg('⚠ ဗီဒီယို အရင်ရွေးပါ — Video import ကို နှိပ်ပါ'); if (noVo()) return playVideo(); if (!ST.voUrl) return msg('⚠ Voice Over (Step 4) အရင်လုပ်ပါ');
       if (!X.A) { X.A = new Audio(); X.A.preload = 'auto'; } if (X.A._u !== ST.voUrl) { X.A.src = ST.voUrl; X.A._u = ST.voUrl; }
       X.A.currentTime = X.t >= total() - 0.05 ? 0 : X.t; X.A.play().then(() => { X.playing = true; setIc('pause'); loop(); }).catch(err => msg('⚠ Play မရပါ: ' + err.message));
     });
@@ -1694,20 +1714,24 @@
 
     // ---- the dual tab ----
     function show(on) {
-      X.on = on; wrap.hidden = on; ed.hidden = !on; seg.querySelectorAll('[data-x]').forEach(n => n.classList.toggle('on', (n.dataset.x === 'e') === on)); const pcb = $('.rs-pc'); if (pcb) pcb.hidden = on;
+      X.on = on; wrap.hidden = false; rh.hidden = !on; ed.hidden = !on; seg.querySelectorAll('[data-x]').forEach(n => n.classList.toggle('on', (n.dataset.x === 'e') === on)); const pcb = $('.rs-pc'); if (pcb) pcb.hidden = on;
       if (!on) { stop(); drawPrev(); return; }
       if (!pv.paused) pv.pause();
-      requestAnimationFrame(() => { X.t = clamp(X.t, 0, total()); draw(); select(cueAt(X.t) >= 0 ? cueAt(X.t) : (ST.cues.length ? Math.min(Math.max(X.sel, 0), ST.cues.length - 1) : -1), false); scrollTo(X.t); seekPrev(X.t); if (!ST.cues.length) msg('⚠ စာတန်း မရှိသေးပါ — Step 4 (Voice Over) အရင်လုပ်ပါ။ ဒါမှမဟုတ် SRT import လုပ်ပါ။'); else msg(''); });
+      requestAnimationFrame(() => { X.t = clamp(X.t, 0, total()); draw(); select(cueAt(X.t) >= 0 ? cueAt(X.t) : (ST.cues.length ? Math.min(Math.max(X.sel, 0), ST.cues.length - 1) : -1), false); scrollTo(X.t); seekPrev(X.t); $('#xMode').textContent = noVo() ? 'Voice Over မရှိ → video ရဲ့ မူရင်းအသံ + SRT (video အချိန်) နဲ့ အလုပ်လုပ်ပါမယ်။ အောက်က Render settings ညှိပြီး Start render နှိပ်ပါ။' : 'Voice Over timeline နဲ့ အလုပ်လုပ်နေသည်';
+      if (!ST.file) msg('⚠ ဗီဒီယို မရှိသေးပါ — Video import နှိပ်ပါ'); else if (!ST.cues.length) msg('⚠ စာတန်း မရှိသေးပါ — SRT import လုပ်ပါ (ဒါမှမဟုတ် Step 4 လုပ်ပါ)'); else msg(''); });
     }
     seg.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (b) show(b.dataset.x === 'e'); });
     seg.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const b = e.target.closest('[data-x]'); if (b) { e.preventDefault(); show(b.dataset.x === 'e'); } } });
     window.addEventListener('resize', () => { if (X.on && !ed.hidden) { draw(); scrollTo(X.t); } });
+    pv.addEventListener('loadeddata', () => { if (X.on) setTimeout(() => { X.t = 0; X.sel = -1; show(true); }, 500); });
     xPage = n => { if (n !== 5) stop(); else if (X.on) show(true); };
   })();
 
   // ---- final render: real-time canvas + MediaRecorder; video follows the narration timeline ----
   run('#rsRender', async () => {
-    if (!ST.file) return log('⚠ ဗီဒီယို မရှိပါ (Step 1)'); if (!ST.mixed) return log('⚠ Voice Over အရင်လုပ်ပါ (Step 4)');
+    if (!ST.file) return log('⚠ ဗီဒီယို မရှိပါ (Step 1)');
+    const noV = noVo(); if (noV && !vplan()) return log('⚠ ဗီဒီယို ဖတ်လို့မရသေးပါ — ခဏစောင့်ပြီး ပြန်နှိပ်ပါ');
+    if (noV) log('ℹ Voice Over မရှိ → video ရဲ့ မူရင်းအသံ' + (ST.cues.length ? ' + SRT ' + ST.cues.length + ' ခု' : ' (SRT မရှိ — စာတန်းမပါပါ)') + ' နဲ့ render လုပ်မည်');
     if (typeof MediaRecorder === 'undefined') throw new Error('ဒီ browser မှာ MediaRecorder မရှိပါ (Chrome သုံးပါ)');
     prog('Step 5 · ပြင်ဆင်နေသည်', null, 'ဖောင့် / ဗီဒီယို load လုပ်နေသည်'); pv.pause(); await loadFont(S.subFont); for (const id of new Set([...S.items.filter(x => x.type === 'text').map(x => x.font || 'def'), ...S.coverTexts.map(x => x.font)])) await loadFont(id); await document.fonts.ready; const L = { 480: 854, 720: 1280, 1080: 1920 }[S.size], [W, H] = dims(L), BR = vBits(W, H), AB = qOf().ab;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
@@ -1715,8 +1739,8 @@
     const v = document.createElement('video'); v.playsInline = true; v.preload = 'auto'; v.src = ST.url;
     await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('ဗီဒီယို ဖွင့်မရပါ')); });
     const ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume(); const dest = ac.createMediaStreamDestination();
-    const vs = ac.createBufferSource(); vs.buffer = ST.mixed; vs.connect(dest);
-    let og = null; if (S.orig > 0) { og = ac.createGain(); og.gain.value = S.orig * volAt(v.currentTime); ac.createMediaElementSource(v).connect(og); og.connect(dest); } else v.muted = true;
+    const vs = ac.createBufferSource(); if (ST.mixed) { vs.buffer = ST.mixed; vs.connect(dest); } const oVol = noV ? (S.orig > 0 ? S.orig : 1) : S.orig;
+    let og = null; if (oVol > 0) { og = ac.createGain(); og.gain.value = oVol * volAt(v.currentTime); ac.createMediaElementSource(v).connect(og); og.connect(dest); } else v.muted = true;
     let ms = null; const mf = $('#rsMusic').files[0];
     if (mf) { ms = ac.createBufferSource(); ms.buffer = await ac.decodeAudioData(await mf.arrayBuffer()); ms.loop = true; const gn = ac.createGain(); gn.gain.value = S.musicVol; ms.connect(gn); gn.connect(dest); }
     const stream = cv.captureStream(30); dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
@@ -1733,13 +1757,13 @@
       if (ended) return; const ot = ac.currentTime - t0;
       while (pi + 1 < plan.length && ot >= plan[pi + 1].o) { const p = plan[++pi]; v.playbackRate = clamp((p.vb - p.va) / p.len, 0.5, 3); const sv = e2s(p.va); if (Math.abs(v.currentTime - sv) > 0.6) v.currentTime = sv; }
       if (!gapFix(v)) return finish(); // skips the deleted parts; ends when the last clip ends
-      if (og) { const gv = S.orig * volAt(v.currentTime); if (Math.abs(og.gain.value - gv) > 0.001) og.gain.setTargetAtTime(gv, ac.currentTime, 0.02); }
+      if (og) { const gv = oVol * volAt(v.currentTime); if (Math.abs(og.gain.value - gv) > 0.001) og.gain.setTargetAtTime(gv, ac.currentTime, 0.02); }
       if (ot > total + 0.3) return finish();
       const cu = S.sub === '1' ? cues.find(x => ot >= x.a && ot < x.b) : null;
       paint(g, W, H, v, { mirror: mirrorAt(Math.max(pi, 0)), text: cu ? cu.text : '', sel: false, t: Math.max(ot, 0) }); prog('Step 5 · Render', clamp(ot / total, 0, 1), fmtT(Math.max(ot, 0)) + ' / ' + fmtT(total) + ' · ကျန် ' + fmtT(Math.max(total - ot, 0))); requestAnimationFrame(frame);
     }
     log('Render စတင်ပြီ — စာမျက်နှာကို မပိတ်ပါနဲ့'); rec.start(1000);
-    t0 = ac.currentTime + 0.15 + intro; vs.start(t0); ms && ms.start(t0 - intro); // narration waits for the thumbnail; music starts with it
+    t0 = ac.currentTime + 0.15 + intro; if (ST.mixed) vs.start(t0); ms && ms.start(t0 - intro); // narration waits for the thumbnail; music starts with it
     if (intro) {
       if (plan.length && Math.abs(v.currentTime - e2s(plan[0].va)) > 0.6) v.currentTime = e2s(plan[0].va);
       await new Promise(ok => { const hold = () => { if (ended || ac.currentTime >= t0) return ok(); drawCover(g, W, H); prog('Step 5 · Thumbnail ထည့်နေသည်', null, intro + 's'); requestAnimationFrame(hold); }; hold(); });
@@ -1756,7 +1780,7 @@
     const out = $('#rsOut'); out.innerHTML = ''; const pvid = document.createElement('video'); pvid.controls = true; pvid.playsInline = true; if (intro) pvid.poster = coverCanvas(640).toDataURL('image/jpeg', 0.85); pvid.src = ST.outUrl; out.appendChild(pvid);
     const lk = document.createElement('div'); lk.className = 'rs-links'; out.appendChild(lk);
     dlBtn(lk, 'ဗီဒီယို ဒေါင်းလုဒ် (.' + ext + ')', () => vblob, 'recap.' + ext);
-    dlBtn(lk, 'SRT ဒေါင်းလုဒ်', () => new Blob([rebuildSrt(ST.subs, { preserveIndex: true })], { type: 'text/plain;charset=utf-8' }), 'translated.srt');
+    if (!noV) dlBtn(lk, 'SRT ဒေါင်းလုဒ်', () => new Blob([rebuildSrt(ST.subs, { preserveIndex: true })], { type: 'text/plain;charset=utf-8' }), 'translated.srt');
     if (ST.cues.length) dlBtn(lk, 'SRT (ဗီဒီယိုအချိန်) ဒေါင်းလုဒ်', () => new Blob([x_toSrt(ST.cues)], { type: 'text/plain;charset=utf-8' }), 'subtitles-video-time.srt');
     mark(5); prog('Step 5 · Render ✓', 1, (vblob.size / 1048576).toFixed(1) + ' MB'); log('✓ Render ပြီး');
   });
