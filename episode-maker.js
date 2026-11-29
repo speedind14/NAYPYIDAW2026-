@@ -123,7 +123,14 @@
   ['#epMin', '#epFrom', '#epTo'].forEach(s => $(s).addEventListener('input', refresh));
 
   // ---------- ffmpeg.wasm loading ----------
-  const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('load fail: ' + src)); document.head.appendChild(s); });
+  // fetch first, then run as a blob script: a missing file (e.g. no ffmpeg/ folder on your site) throws quietly
+  // and the next source is tried, instead of showing the red "LOAD FAIL" banner.
+  const loadScript = async src => {
+    const r = await fetch(src); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const u = URL.createObjectURL(new Blob([await r.text()], { type: 'text/javascript' }));
+    try { await new Promise((ok, no) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => no(new Error('script error: ' + src)); document.head.appendChild(s); }); }
+    finally { setTimeout(() => URL.revokeObjectURL(u), 5000); }
+  };
   const blobOf = async (url, type) => { const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url); return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type })); };
   function sources() {
     const list = [], custom = lsGet('neoyangon_ffmpeg_base');
