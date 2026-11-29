@@ -1552,11 +1552,11 @@
         <div class="x-tools"><div id="xAm" tabindex="0">Start −0.1</div><div id="xAp" tabindex="0">Start +0.1</div><div id="xBm" tabindex="0">End −0.1</div><div id="xBp" tabindex="0">End +0.1</div></div>
         <div class="x-tools" style="grid-template-columns:1fr 1fr"><div id="xMm" tabindex="0">◀ ရွှေ့ −0.1</div><div id="xMp" tabindex="0">ရွှေ့ +0.1 ▶</div></div>
       </div>
-      <p class="rs-note" id="xMode"></p><p class="rs-note" id="xMsg"></p>
-      <h4 class="rs-h4">SRT စာရင်း</h4><div class="x-list" id="xList"></div>
-      <details id="xRawD"><summary>SRT ဖိုင်စာသားကို တိုက်ရိုက်ပြင်ရန်</summary><textarea id="xRaw" class="rs-in" rows="9" spellcheck="false" aria-label="SRT စာသား"></textarea><div class="x-tools" style="grid-template-columns:1fr 1fr"><div id="xRawOk" tabindex="0"><i class="fa-solid fa-check"></i>Apply</div><div id="xRawRe" tabindex="0"><i class="fa-solid fa-arrows-rotate"></i>ပြန်ယူ</div></div></details>
+      <p class="rs-note" id="xMode" hidden></p><p class="rs-note" id="xMsg"></p>
+      <div class="x-list" id="xList"></div>
+      <details id="xRawD"><summary aria-label="SRT text edit"><i class="fa-solid fa-pen-to-square"></i></summary><textarea id="xRaw" class="rs-in" rows="9" spellcheck="false" aria-label="SRT စာသား"></textarea><div class="x-tools" style="grid-template-columns:1fr 1fr"><div id="xRawOk" tabindex="0"><i class="fa-solid fa-check"></i>Apply</div><div id="xRawRe" tabindex="0"><i class="fa-solid fa-arrows-rotate"></i>ပြန်ယူ</div></div></details>
       <input id="xImp" type="file" accept=".srt,.txt,text/plain" hidden>`;
-    const rh = document.createElement('h4'); rh.className = 'rs-h4'; rh.id = 'xRH'; rh.hidden = true; rh.textContent = 'Render settings (Step 5 နဲ့ တူတူ) — Video + SRT နဲ့ output ထုတ်ရန်';
+    const rh = document.createElement('h4'); rh.className = 'rs-h4'; rh.id = 'xRH'; rh.hidden = true; rh.style.display = 'none';
     sec.insertBefore(ed, wrap); sec.insertBefore(rh, wrap);
 
     const tl = $('#xTl'), C = $('#xC'), esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1598,7 +1598,7 @@
     }
     function fields() { const c = ST.cues[X.sel]; if (!c) return; if (document.activeElement !== $('#xA')) $('#xA').value = c.a.toFixed(2); if (document.activeElement !== $('#xB')) $('#xB').value = c.b.toFixed(2); }
     function list() {
-      $('#xList').innerHTML = ST.cues.length ? ST.cues.map((c, i) => `<div class="x-li${i === X.sel ? ' on' : ''}" data-i="${i}"><b>${f1(c.a)}</b><span>${esc(c.text)}</span></div>`).join('') : '<div class="rs-note">စာတန်း မရှိသေးပါ — Step 4 (Voice Over) အရင်လုပ်ပါ၊ ဒါမှမဟုတ် SRT import လုပ်ပါ။</div>';
+      $('#xList').innerHTML = ST.cues.length ? ST.cues.map((c, i) => `<div class="x-li${i === X.sel ? ' on' : ''}" data-i="${i}"><b>${f1(c.a)}</b><span>${esc(c.text)}</span></div>`).join('') : '';
     }
     function draw() {
       const T = total(), z = X.zoom, W = Math.ceil(T * z); C.style.width = W + 'px'; $('#xSpL').style.width = $('#xSpR').style.width = half() + 'px';
@@ -1718,7 +1718,7 @@
       if (!on) { stop(); drawPrev(); return; }
       if (!pv.paused) pv.pause();
       requestAnimationFrame(() => { X.t = clamp(X.t, 0, total()); draw(); select(cueAt(X.t) >= 0 ? cueAt(X.t) : (ST.cues.length ? Math.min(Math.max(X.sel, 0), ST.cues.length - 1) : -1), false); scrollTo(X.t); seekPrev(X.t); $('#xMode').textContent = noVo() ? 'Voice Over မရှိ → video ရဲ့ မူရင်းအသံ + SRT (video အချိန်) နဲ့ အလုပ်လုပ်ပါမယ်။ အောက်က Render settings ညှိပြီး Start render နှိပ်ပါ။' : 'Voice Over timeline နဲ့ အလုပ်လုပ်နေသည်';
-      if (!ST.file) msg('⚠ ဗီဒီယို မရှိသေးပါ — Video import နှိပ်ပါ'); else if (!ST.cues.length) msg('⚠ စာတန်း မရှိသေးပါ — SRT import လုပ်ပါ (ဒါမှမဟုတ် Step 4 လုပ်ပါ)'); else msg(''); });
+      msg(''); });
     }
     seg.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (b) show(b.dataset.x === 'e'); });
     seg.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const b = e.target.closest('[data-x]'); if (b) { e.preventDefault(); show(b.dataset.x === 'e'); } } });
