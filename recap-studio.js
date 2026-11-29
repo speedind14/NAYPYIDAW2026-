@@ -14,6 +14,12 @@
   const S = { ratio: '16:9', size: '720', quality: (['small', 'balanced', 'high'].includes(safeLsGet('neoyangon_recap_quality')) ? safeLsGet('neoyangon_recap_quality') : 'balanced'), mx: 0, my: 0, zoom: 100, fill: 'blur', mirror: 'off', fb: '0', fbColor: '#ffd34d', fbW: 0.7, fbGap: 1.6, fu: '0', fuMir: '1', fuZoom: '1', fuSmart: '0', fuN: 3, fuInt: 4, fuDur: 2, fuPow: 1.15, grain: 0, hue: 0, look: 'none', sub: '1', subSize: 100, subY: 92, subX: 50, subFont: 'def', subColor: '#ffffff', subStroke: '#000000', subStrokeW: 4, subBg: 'none', subBgColor: '#000000', subBgOp: 70,
               orig: 0, musicVol: 0.15, autoSrt: '1', items: [], sel: -1, color: '#ffffff', txtFont: 'def', imgShape: 'circle', wm: '0', wmText: '', wmOp: 55, wmSpeed: 100, wmSize: 100, wmLogo: '0', wmLogoImg: null, cover: null, coverDur: '0.5', coverFit: 'crop', coverTexts: [], cvSel: -1,
               cvStyle: { font: 'def', color: '#ffd34d', stroke: '#000000', strokeW: 5, size: 100, bg: 'none' } };
+  // ---- shared by the Step 5 SRT editor (5b) and drawPrev ----
+  const X = { on: false, t: 0, pi: 0, sel: -1, undo: [], zoom: 40, playing: false };
+  let xPage = () => {};
+  const xText = () => { const c = ST.cues.find(q => X.t >= q.a && X.t < q.b); return c ? c.text : ''; };
+  const x_srtT = t => { const ms = Math.round(Math.max(0, t) * 1000), p = (n, l = 2) => String(n).padStart(l, '0'); return p(Math.floor(ms / 3600000)) + ':' + p(Math.floor(ms / 60000) % 60) + ':' + p(Math.floor(ms / 1000) % 60) + ',' + p(ms % 1000, 3); };
+  const x_toSrt = cs => cs.map((c, i) => (i + 1) + '\n' + x_srtT(c.a) + ' --> ' + x_srtT(c.b) + '\n' + c.text + '\n').join('\n');
   const tiles = (k, vals) => `<div class="rs-tiles" data-k="${k}">${vals.map(([v, t]) => `<div class="rs-tile" data-v="${v}" tabindex="0">${t}</div>`).join('')}</div>`;
   const rng = (k, label, min, max, step, val, u) => `<label>${label} <b data-o="${k}"></b><input type="range" data-k="${k}" data-u="${u || ''}" min="${min}" max="${max}" step="${step}" value="${val}"></label>`;
   const cdots = k => `<div class="rs-cd" data-k="${k}">${['#ffffff', '#ffd34d', '#ff9f1c', '#ff5b5b', '#59d46a', '#22d3ee', '#4da3ff', '#e879f9', '#000000'].map(c => `<span data-c="${c}" style="background:${c}" tabindex="0"></span>`).join('')}<input type="color" aria-label="Custom colour"></div>`;
@@ -411,7 +417,7 @@
   const mark = n => { ST.done[n] = true; refreshList(); if (window.History2) History2.recapDirty(); };
   function go(n) {
     $('#rsList').hidden = true; $('#rsPage').hidden = false; $('#rsPT').textContent = `Step ${n} · ${STEPS[n - 1]}`;
-    $$('#rsPage section').forEach(s => { s.hidden = +s.dataset.p !== n; }); syncAll(); if (n === 1) edShow(); else edV.pause(); if (n === 3 && !$('#rsTlManual').hidden) refreshParts(); if (n === 5) drawPrev();
+    $$('#rsPage section').forEach(s => { s.hidden = +s.dataset.p !== n; }); syncAll(); if (n === 1) edShow(); else edV.pause(); if (n === 3 && !$('#rsTlManual').hidden) refreshParts(); if (n === 5) drawPrev(); xPage(n);
   }
   $$('.rs-step').forEach(d => click(d, () => go(+d.dataset.s)));
   // "Next" button at the bottom of every step page: 1→2, 2→3, 3→4, 4→5; the last page goes back to the step list
@@ -1324,7 +1330,7 @@
     if (!pv.videoWidth || $('#rsPage').hidden) return;
     const [W, H] = dims(640); if (pc.width !== W || pc.height !== H) { pc.width = W; pc.height = H; }
     const t = s2e(pv.currentTime), k = S.sub === '1' ? ST.plan.findIndex(x => t >= x.va && t < x.vb) : -1;
-    if (coverOnScreen()) drawCover(pg, W, H, true); else paint(pg, W, H, pv, { mirror: mirrorAt(Math.max(k, 0)), text: k >= 0 ? ST.cues[k].text : (S.sub === '1' && pv.paused && !$('.rs-panel[data-t="sub"]').hidden ? 'စာတန်းထိုး နမူနာ စာသား' : ''), sel: true, t });
+    if (coverOnScreen()) drawCover(pg, W, H, true); else paint(pg, W, H, pv, { mirror: mirrorAt(Math.max(X.on ? X.pi : k, 0)), text: X.on ? xText() : k >= 0 && ST.cues[k] ? ST.cues[k].text : (S.sub === '1' && pv.paused && !$('.rs-panel[data-t="sub"]').hidden ? 'စာတန်းထိုး နမူနာ စာသား' : ''), sel: !X.on, t });
     if (!coverOnScreen()) drawSubGuides();
     const d = edDur() || pv.duration || 1; if (!seeking) $('#rsSeek').value = Math.round(t / d * 1000); $('#rsT').textContent = fmtT(t) + ' / ' + fmtT(d);
   }
@@ -1495,6 +1501,210 @@
   $('#rsItOp').addEventListener('input', e => { if (S.items[S.sel]) { S.items[S.sel].op = +e.target.value; drawPrev(); } });
   $('#rsItDel').addEventListener('click', () => { if (S.sel >= 0) { S.items.splice(S.sel, 1); select(-1); } });
 
+  // ---- 5b SRT / Timeline editor: second tab of Step 5 (VN / CapCut style: playhead in the middle, the timeline scrolls) ----
+  (() => {
+    const sec = $('section[data-p="5"]'), prevBox = sec.querySelector('.rs-prev'); if (!sec || !prevBox) return;
+    const st = document.createElement('style');
+    st.textContent = `.x-seg{display:flex;gap:6px;margin:8px 0}.x-seg>div{flex:1;text-align:center;padding:10px 6px;border-radius:14px;font-weight:700;font-size:13.5px;background:var(--card);border:1px solid var(--line);color:var(--mute);cursor:pointer}.x-seg>div.on{background:var(--grad);color:#fff;border-color:transparent}
+#rs5E{display:flex;flex-direction:column;gap:10px}.x-bar{display:flex;align-items:center;gap:8px}.x-bar b{font-size:13px;color:var(--ink)}
+.x-ic{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--grad);color:#fff;cursor:pointer}.x-ic.g{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.x-tlw{position:relative;border:1px solid var(--line);border-radius:14px;background:var(--tint);overflow:hidden}.x-tl{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none}.x-tl::-webkit-scrollbar{display:none}
+.x-row{display:flex;width:max-content}.x-sp{flex:none;height:1px}.x-c{position:relative;flex:none;padding-bottom:6px}
+.x-rul{position:relative;height:22px}.x-rul span{position:absolute;top:0;height:22px;padding-left:3px;border-left:1px solid var(--line);font-size:10px;color:var(--mute);line-height:22px}
+.x-lbl{font-size:10px;color:var(--mute);margin:2px 0 0 6px;position:sticky;left:6px}.x-trk{position:relative;height:46px;margin:2px 0}.x-trk.v{height:20px}
+.x-cue{position:absolute;top:2px;bottom:2px;box-sizing:border-box;border-radius:8px;background:rgba(255,122,47,.22);border:1px solid var(--b2);overflow:hidden;font-size:11px;line-height:1.25;color:var(--ink);padding:3px 5px;white-space:nowrap}
+.x-cue.on{background:var(--grad);color:#fff;border-color:transparent}
+.x-h{position:absolute;top:0;bottom:0;width:22px;touch-action:none;z-index:3}.x-h::after{content:'';position:absolute;top:9px;bottom:9px;left:9px;width:4px;border-radius:2px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.45)}
+.x-vid{position:absolute;top:3px;bottom:3px;box-sizing:border-box;border-radius:5px;background:rgba(77,163,255,.28);border:1px solid rgba(77,163,255,.75)}
+.x-wave{display:block;height:36px}.x-head{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.45);z-index:5;pointer-events:none}
+.x-tools{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.x-tools>div{display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 2px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:11.5px;font-weight:600;color:var(--ink);cursor:pointer;text-align:center}.x-tools>div i{font-size:15px;color:var(--b1)}.x-tools>div.dg i{color:#e5322d}
+.x-list{max-height:34vh;overflow:auto;display:flex;flex-direction:column;gap:6px}.x-li{display:flex;gap:8px;padding:8px;border-radius:12px;background:var(--tint);border:1px solid var(--line);font-size:13px;color:var(--ink);cursor:pointer}.x-li.on{border-color:var(--b2);box-shadow:0 0 0 1px var(--b2)}.x-li b{flex:none;min-width:64px;color:var(--mute);font-size:11.5px}
+#xRawD summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--ink);padding:6px 0}#xRaw{font:12px/1.5 ui-monospace,monospace}`;
+    document.head.appendChild(st);
+    const wrap = document.createElement('div'); wrap.id = 'rs5R';
+    while (prevBox.nextSibling) wrap.appendChild(prevBox.nextSibling);
+    sec.appendChild(wrap);
+    const seg = document.createElement('div'); seg.className = 'x-seg';
+    seg.innerHTML = '<div data-x="r" class="on" tabindex="0"><i class="fa-solid fa-sliders"></i> Render</div><div data-x="e" tabindex="0"><i class="fa-solid fa-scissors"></i> SRT Edit</div>';
+    sec.insertBefore(seg, wrap);
+    const ed = document.createElement('div'); ed.id = 'rs5E'; ed.hidden = true;
+    ed.innerHTML = `
+      <div class="x-bar"><div class="x-ic" id="xPlay" tabindex="0" aria-label="Play"><i class="fa-solid fa-play"></i></div><b id="xTime">0:00 / 0:00</b><span style="flex:1"></span>
+        <div class="x-ic g" id="xZo" tabindex="0" aria-label="Zoom out"><i class="fa-solid fa-magnifying-glass-minus"></i></div><div class="x-ic g" id="xZi" tabindex="0" aria-label="Zoom in"><i class="fa-solid fa-magnifying-glass-plus"></i></div></div>
+      <div class="x-tlw"><div class="x-head"></div><div class="x-tl" id="xTl"><div class="x-row"><i class="x-sp" id="xSpL"></i>
+        <div class="x-c" id="xC"><div class="x-rul" id="xRul"></div><div class="x-lbl">SRT</div><div class="x-trk" id="xSub"></div><div class="x-lbl">VIDEO</div><div class="x-trk v" id="xVid"></div><div class="x-lbl">VOICE</div><canvas class="x-wave" id="xWave" height="36"></canvas></div>
+        <i class="x-sp" id="xSpR"></i></div></div></div>
+      <div class="x-tools"><div id="xSplit" tabindex="0"><i class="fa-solid fa-scissors"></i>Split</div><div id="xMerge" tabindex="0"><i class="fa-solid fa-link"></i>Merge</div><div id="xDel" class="dg" tabindex="0"><i class="fa-solid fa-trash"></i>Delete</div><div id="xAdd" tabindex="0"><i class="fa-solid fa-plus"></i>Add</div></div>
+      <div class="x-tools"><div id="xUndo" tabindex="0"><i class="fa-solid fa-rotate-left"></i>Undo</div><div id="xDl" tabindex="0"><i class="fa-solid fa-download"></i>SRT save</div><div id="xUp" tabindex="0"><i class="fa-solid fa-file-import"></i>SRT import</div><div id="xVid1" tabindex="0"><i class="fa-solid fa-film"></i>Video (Step 1)</div></div>
+      <div id="xSel" hidden>
+        <label>စာတန်း စာသား<textarea id="xTxt" class="rs-in" rows="2" aria-label="စာတန်း စာသား"></textarea></label>
+        <div class="rs-row"><label>Start (s)<input id="xA" class="rs-in" type="number" step="0.1" inputmode="decimal"></label><label>End (s)<input id="xB" class="rs-in" type="number" step="0.1" inputmode="decimal"></label></div>
+        <div class="x-tools"><div id="xAm" tabindex="0">Start −0.1</div><div id="xAp" tabindex="0">Start +0.1</div><div id="xBm" tabindex="0">End −0.1</div><div id="xBp" tabindex="0">End +0.1</div></div>
+        <div class="x-tools" style="grid-template-columns:1fr 1fr"><div id="xMm" tabindex="0">◀ ရွှေ့ −0.1</div><div id="xMp" tabindex="0">ရွှေ့ +0.1 ▶</div></div>
+      </div>
+      <p class="rs-note" id="xMsg"></p>
+      <h4 class="rs-h4">SRT စာရင်း</h4><div class="x-list" id="xList"></div>
+      <details id="xRawD"><summary>SRT ဖိုင်စာသားကို တိုက်ရိုက်ပြင်ရန်</summary><textarea id="xRaw" class="rs-in" rows="9" spellcheck="false" aria-label="SRT စာသား"></textarea><div class="x-tools" style="grid-template-columns:1fr 1fr"><div id="xRawOk" tabindex="0"><i class="fa-solid fa-check"></i>Apply</div><div id="xRawRe" tabindex="0"><i class="fa-solid fa-arrows-rotate"></i>ပြန်ယူ</div></div></details>
+      <input id="xImp" type="file" accept=".srt,.txt,text/plain" hidden>`;
+    sec.appendChild(ed);
+
+    const tl = $('#xTl'), C = $('#xC'), esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const total = () => { const P = ST.plan[ST.plan.length - 1], Q = ST.cues[ST.cues.length - 1]; return Math.max(ST.mixed ? ST.mixed.duration : 0, Q ? Q.b : 0, P ? P.o + P.len : 0, 1); };
+    const half = () => Math.max(40, Math.round(tl.clientWidth / 2));
+    const msg = t => { $('#xMsg').textContent = t || ''; };
+    const dirty = () => { if (window.History2) History2.recapDirty(); };
+    const push = () => { X.undo.push(JSON.stringify(ST.cues)); if (X.undo.length > 60) X.undo.shift(); };
+    const cueAt = t => ST.cues.findIndex(c => t >= c.a && t < c.b);
+    const f1 = t => fmtT(t) + '.' + Math.floor((t % 1) * 10);
+    const setIc = n => { $('#xPlay').innerHTML = '<i class="fa-solid fa-' + n + '"></i>'; };
+    const xTime = () => { $('#xTime').textContent = f1(X.t) + ' / ' + fmtT(total()); };
+    let ign = 0; const scrollTo = t => { ign = performance.now() + 150; tl.scrollLeft = t * X.zoom; };
+
+    // output time -> which video piece is on screen (plan) -> source time of the video
+    const planIdx = t => { const P = ST.plan; for (let i = 0; i < P.length; i++) if (t >= P[i].o && t < P[i].o + P[i].len) return i; return -1; };
+    const srcAt = (i, t) => { const p = ST.plan[i]; return e2s(p.va + clamp((t - p.o) / Math.max(p.len, 1e-6), 0, 1) * (p.vb - p.va)); };
+    function seekPrev(t) {
+      X.t = t; let i = planIdx(t);
+      if (i < 0) for (let k = ST.plan.length - 1; k >= 0; k--) if (ST.plan[k].o <= t) { i = k; t = ST.plan[k].o + ST.plan[k].len - 0.001; break; }
+      if (i >= 0) { X.pi = i; const sv = srcAt(i, t); if (Math.abs(pv.currentTime - sv) > 0.02) { pv.currentTime = sv; return; } }
+      drawPrev();
+    }
+
+    // ---- drawing the timeline ----
+    function wave(W) {
+      const cv = $('#xWave'), g = cv.getContext('2d'), cw = Math.min(W, 6000), h = 36; cv.width = cw; cv.height = h; cv.style.width = W + 'px'; g.clearRect(0, 0, cw, h);
+      if (!ST.mixed) return; const d = ST.mixed.getChannelData(0), per = d.length / cw; g.fillStyle = '#ff7a2f';
+      for (let x = 0; x < cw; x++) { const a = Math.floor(x * per), b = Math.min(d.length, Math.floor((x + 1) * per)), step = Math.max(1, Math.floor((b - a) / 40)); let m = 0; for (let i = a; i < b; i += step) { const v = Math.abs(d[i]); if (v > m) m = v; } const hh = Math.max(1, m * h * 0.9); g.fillRect(x, (h - hh) / 2, 1, hh); }
+    }
+    function handles() {
+      C.querySelectorAll('.x-h').forEach(n => n.remove()); const c = ST.cues[X.sel]; if (!c) return;
+      [['a', c.a], ['b', c.b]].forEach(([k, v]) => { const h = document.createElement('div'); h.className = 'x-h'; h.dataset.e = k; h.style.left = (v * X.zoom - 11) + 'px'; $('#xSub').appendChild(h); });
+    }
+    function placeSel() {
+      const c = ST.cues[X.sel], n = C.querySelector('.x-cue.on'); if (!c || !n) return;
+      n.style.left = c.a * X.zoom + 'px'; n.style.width = Math.max(2, (c.b - c.a) * X.zoom) + 'px'; const hs = C.querySelectorAll('.x-h');
+      if (hs[0]) hs[0].style.left = (c.a * X.zoom - 11) + 'px'; if (hs[1]) hs[1].style.left = (c.b * X.zoom - 11) + 'px'; fields();
+    }
+    function fields() { const c = ST.cues[X.sel]; if (!c) return; if (document.activeElement !== $('#xA')) $('#xA').value = c.a.toFixed(2); if (document.activeElement !== $('#xB')) $('#xB').value = c.b.toFixed(2); }
+    function list() {
+      $('#xList').innerHTML = ST.cues.length ? ST.cues.map((c, i) => `<div class="x-li${i === X.sel ? ' on' : ''}" data-i="${i}"><b>${f1(c.a)}</b><span>${esc(c.text)}</span></div>`).join('') : '<div class="rs-note">စာတန်း မရှိသေးပါ — Step 4 (Voice Over) အရင်လုပ်ပါ၊ ဒါမှမဟုတ် SRT import လုပ်ပါ။</div>';
+    }
+    function draw() {
+      const T = total(), z = X.zoom, W = Math.ceil(T * z); C.style.width = W + 'px'; $('#xSpL').style.width = $('#xSpR').style.width = half() + 'px';
+      const stp = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find(s => s * z >= 70) || 600; let h = ''; for (let t = 0; t <= T; t += stp) h += `<span style="left:${t * z}px">${fmtT(t)}</span>`; $('#xRul').innerHTML = h;
+      $('#xSub').innerHTML = ST.cues.map((c, i) => `<div class="x-cue${i === X.sel ? ' on' : ''}" data-i="${i}" style="left:${c.a * z}px;width:${Math.max(2, (c.b - c.a) * z)}px">${esc(c.text)}</div>`).join('');
+      $('#xVid').innerHTML = ST.plan.map(p => `<div class="x-vid" style="left:${p.o * z}px;width:${Math.max(2, p.len * z)}px"></div>`).join('');
+      wave(W); handles(); list(); xTime();
+    }
+    function select(i, jump) {
+      X.sel = i; const c = ST.cues[i]; $('#xSel').hidden = !c;
+      C.querySelectorAll('.x-cue').forEach(n => n.classList.toggle('on', +n.dataset.i === i)); handles(); $('#xList').querySelectorAll('.x-li').forEach(n => n.classList.toggle('on', +n.dataset.i === i));
+      if (c) { if (document.activeElement !== $('#xTxt')) $('#xTxt').value = c.text; fields(); const row = $('#xList').querySelector('.x-li.on'); if (row && !X.playing) row.scrollIntoView({ block: 'nearest' }); }
+      if (c && jump) { X.t = c.a + 0.01; scrollTo(X.t); xTime(); seekPrev(X.t); }
+    }
+    const redo = i => { ST.cues.sort((p, q) => p.a - q.a); draw(); select(i, false); seekPrev(X.t); dirty(); };
+
+    // ---- scrolling = scrubbing ----
+    tl.addEventListener('scroll', () => {
+      if (performance.now() < ign || X.drag) return; const t = clamp(tl.scrollLeft / X.zoom, 0, total()); if (X.playing) stop();
+      X.t = t; xTime(); const i = cueAt(t); if (i >= 0 && i !== X.sel) select(i, false); seekPrev(t);
+    });
+    C.addEventListener('click', e => { const n = e.target.closest('.x-cue'); if (n) select(+n.dataset.i, true); });
+    $('#xList').addEventListener('click', e => { const n = e.target.closest('.x-li'); if (n) select(+n.dataset.i, true); });
+
+    // ---- drag the two handles of the selected subtitle ----
+    tl.addEventListener('pointerdown', e => { const h = e.target.closest('.x-h'); const c = ST.cues[X.sel]; if (!h || !c) return; e.preventDefault(); h.setPointerCapture(e.pointerId); X.drag = { k: h.dataset.e, x0: e.clientX, v0: c[h.dataset.e], pushed: false }; });
+    tl.addEventListener('pointermove', e => {
+      const d = X.drag, c = ST.cues[X.sel]; if (!d || !c) return; const dx = (e.clientX - d.x0) / X.zoom; if (!d.pushed && Math.abs(dx) > 0.02) { push(); d.pushed = true; }
+      const pb = X.sel > 0 ? ST.cues[X.sel - 1].b : 0, na = X.sel < ST.cues.length - 1 ? ST.cues[X.sel + 1].a : total();
+      c[d.k] = d.k === 'a' ? clamp(d.v0 + dx, pb, c.b - 0.2) : clamp(d.v0 + dx, c.a + 0.2, na); placeSel(); X.t = c[d.k] + (d.k === 'a' ? 0.01 : -0.01); xTime();
+    });
+    ['pointerup', 'pointercancel'].forEach(n => tl.addEventListener(n, () => { if (X.drag) { X.drag = null; dirty(); seekPrev(X.t); } }));
+
+    // ---- edit buttons ----
+    const splitText = (s, r) => {
+      const u = s.includes(' ') ? s.split(/(?<= )/) : (typeof CV_BREAK !== 'undefined' ? s.split(CV_BREAK) : [...s]); if (u.length < 2) return [s, ''];
+      const tg = s.length * r; let best = 1, bd = 1e9, acc = 0; for (let k = 1; k < u.length; k++) { acc += u[k - 1].length; const d = Math.abs(acc - tg); if (d < bd) { bd = d; best = k; } }
+      return [u.slice(0, best).join('').trim(), u.slice(best).join('').trim()];
+    };
+    click($('#xSplit'), () => {
+      const i = cueAt(X.t), c = ST.cues[i]; if (!c) return msg('⚠ Playhead ကို စာတန်းတစ်ခုပေါ် ထားပါ');
+      if (X.t - c.a < 0.2 || c.b - X.t < 0.2) return msg('⚠ အစ/အဆုံးနဲ့ နီးလွန်းလို့ မခွဲနိုင်ပါ');
+      push(); const [s1, s2] = splitText(c.text, (X.t - c.a) / (c.b - c.a)), t = X.t; ST.cues.splice(i, 1, { a: c.a, b: t, text: s1 }, { a: t, b: c.b, text: s2 }); redo(i + 1); msg(s2 ? '✓ Split လုပ်ပြီး' : '✓ Split လုပ်ပြီး — ဒုတိယအပိုင်းကို စာရိုက်ထည့်ပါ');
+    });
+    click($('#xMerge'), () => {
+      const i = X.sel >= 0 ? X.sel : cueAt(X.t), c = ST.cues[i], n = ST.cues[i + 1]; if (!c || !n) return msg('⚠ ပေါင်းဖို့ နောက်စာတန်း မရှိပါ');
+      push(); c.b = n.b; c.text = (c.text + ' ' + n.text).trim(); ST.cues.splice(i + 1, 1); redo(i); msg('✓ နောက်စာတန်းနဲ့ ပေါင်းပြီး');
+    });
+    click($('#xDel'), () => {
+      const i = X.sel >= 0 ? X.sel : cueAt(X.t); if (!ST.cues[i]) return msg('⚠ ဖျက်မယ့် စာတန်း ရွေးပါ'); push(); ST.cues.splice(i, 1); redo(ST.cues.length ? Math.min(i, ST.cues.length - 1) : -1); msg('✓ ဖျက်ပြီး');
+    });
+    click($('#xAdd'), () => {
+      const t = X.t; if (cueAt(t) >= 0) return msg('⚠ ဒီနေရာမှာ စာတန်းရှိပြီးသား — Split သုံးပါ'); const nx = ST.cues.find(c => c.a > t), end = Math.min(t + 2, nx ? nx.a : total());
+      if (end - t < 0.3) return msg('⚠ နေရာ မလောက်ပါ'); push(); ST.cues.push({ a: t, b: end, text: 'စာသား' }); ST.cues.sort((p, q) => p.a - q.a); redo(ST.cues.findIndex(c => c.a === t)); $('#xTxt').focus(); $('#xTxt').select(); msg('✓ စာတန်းအသစ် ထည့်ပြီး');
+    });
+    click($('#xUndo'), () => { const p = X.undo.pop(); if (!p) return msg('Undo လုပ်စရာ မရှိပါ'); ST.cues.length = 0; ST.cues.push(...JSON.parse(p)); X.sel = Math.min(X.sel, ST.cues.length - 1); redo(X.sel); msg('✓ Undo'); });
+    $('#xTxt').addEventListener('focus', () => { X.tp = false; });
+    $('#xTxt').addEventListener('input', e => {
+      const c = ST.cues[X.sel]; if (!c) return; if (!X.tp) { push(); X.tp = true; } c.text = e.target.value;
+      const n = C.querySelector('.x-cue.on'); if (n) n.textContent = c.text; const r = $('#xList').querySelector('.x-li.on span'); if (r) r.textContent = c.text; drawPrev(); dirty();
+    });
+    const setAB = (k, v) => {
+      const c = ST.cues[X.sel]; if (!c || !Number.isFinite(v)) return; const pb = X.sel > 0 ? ST.cues[X.sel - 1].b : 0, na = X.sel < ST.cues.length - 1 ? ST.cues[X.sel + 1].a : total();
+      push(); c[k] = k === 'a' ? clamp(v, pb, c.b - 0.2) : clamp(v, c.a + 0.2, na); placeSel(); dirty(); seekPrev(clamp(X.t, c.a, c.b - 0.001));
+    };
+    $('#xA').addEventListener('change', e => setAB('a', parseFloat(e.target.value))); $('#xB').addEventListener('change', e => setAB('b', parseFloat(e.target.value)));
+    const nudge = (k, d) => { const c = ST.cues[X.sel]; if (c) setAB(k, c[k] + d); };
+    click($('#xAm'), () => nudge('a', -0.1)); click($('#xAp'), () => nudge('a', 0.1)); click($('#xBm'), () => nudge('b', -0.1)); click($('#xBp'), () => nudge('b', 0.1));
+    const move = d => { const c = ST.cues[X.sel]; if (!c) return; const pb = X.sel > 0 ? ST.cues[X.sel - 1].b : 0, na = X.sel < ST.cues.length - 1 ? ST.cues[X.sel + 1].a : total(), len = c.b - c.a, a = clamp(c.a + d, pb, na - len); push(); c.a = a; c.b = a + len; placeSel(); dirty(); seekPrev(clamp(X.t, c.a, c.b - 0.001)); };
+    click($('#xMm'), () => move(-0.1)); click($('#xMp'), () => move(0.1));
+
+    // ---- SRT file: save / import / edit as text ----
+    const save = (blob, name) => { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = name; a.style.display = 'none'; document.body.appendChild(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(u); }, 60000); };
+    const tSec = s => { const m = String(s).trim().match(/^(\d+):(\d{1,2}):(\d{1,2})[,.](\d{1,3})$/); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] + +m[4].padEnd(3, '0') / 1000 : NaN; };
+    const parse = txt => {
+      const out = []; String(txt).replace(/^\uFEFF/, '').replace(/\r/g, '').split(/\n\s*\n/).forEach(b => {
+        const L = b.split('\n').map(x => x.trim()).filter(Boolean), i = L.findIndex(l => l.includes('-->')); if (i < 0) return;
+        const [x, y] = L[i].split('-->'), a = tSec(x), bb = tSec(y), text = L.slice(i + 1).join(' ').trim(); if (Number.isFinite(a) && Number.isFinite(bb) && bb > a && text) out.push({ a, b: bb, text });
+      }); return out.sort((p, q) => p.a - q.a);
+    };
+    const applyCues = (arr, label) => { if (!arr.length) return msg('⚠ SRT ဖတ်မရပါ (အချိန် 00:00:01,000 --> 00:00:03,000 ပုံစံ ရှိရမယ်)'); push(); ST.cues.length = 0; ST.cues.push(...arr); redo(-1); $('#xRaw').value = x_toSrt(ST.cues); msg('✓ ' + label + ' — စာတန်း ' + arr.length + ' ခု'); };
+    click($('#xDl'), () => { if (!ST.cues.length) return msg('⚠ စာတန်း မရှိပါ'); save(new Blob([x_toSrt(ST.cues)], { type: 'text/plain;charset=utf-8' }), 'subtitles-video-time.srt'); });
+    click($('#xUp'), () => $('#xImp').click());
+    $('#xImp').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { applyCues(parse(await f.text()), 'SRT ထည့်ပြီး'); } catch (err) { msg('⚠ ဖိုင်ဖတ်မရပါ: ' + err.message); } });
+    $('#xRawD').addEventListener('toggle', () => { if ($('#xRawD').open) $('#xRaw').value = x_toSrt(ST.cues); });
+    click($('#xRawRe'), () => { $('#xRaw').value = x_toSrt(ST.cues); });
+    click($('#xRawOk'), () => applyCues(parse($('#xRaw').value), 'Apply လုပ်ပြီး'));
+    click($('#xVid1'), () => { stop(); show(false); go(1); });
+
+    // ---- play: the voice-over drives the clock, the video follows the plan (like the final render) ----
+    function stop() { X.playing = false; cancelAnimationFrame(X.raf); if (X.A) X.A.pause(); if (!pv.paused) pv.pause(); setIc('play'); }
+    function loop() {
+      if (!X.playing) return; const t = X.A.currentTime; X.t = t; scrollTo(t); xTime(); const i = planIdx(t), c = cueAt(t); if (c >= 0 && c !== X.sel) select(c, false);
+      if (i >= 0) { X.pi = i; const p = ST.plan[i], sv = srcAt(i, t), rate = clamp((p.vb - p.va) / Math.max(p.len, 1e-6), 0.5, 3); if (Math.abs(pv.currentTime - sv) > 0.4) pv.currentTime = sv; if (pv.playbackRate !== rate) pv.playbackRate = rate; if (pv.paused) pv.play().catch(() => {}); } else if (!pv.paused) pv.pause();
+      drawPrev(); if (X.A.ended || t >= total() - 0.02) return stop(); X.raf = requestAnimationFrame(loop);
+    }
+    click($('#xPlay'), () => {
+      if (X.playing) return stop(); if (!ST.voUrl || !ST.mixed) return msg('⚠ Voice Over (Step 4) အရင်လုပ်ပါ');
+      if (!X.A) { X.A = new Audio(); X.A.preload = 'auto'; } if (X.A._u !== ST.voUrl) { X.A.src = ST.voUrl; X.A._u = ST.voUrl; }
+      X.A.currentTime = X.t >= total() - 0.05 ? 0 : X.t; X.A.play().then(() => { X.playing = true; setIc('pause'); loop(); }).catch(err => msg('⚠ Play မရပါ: ' + err.message));
+    });
+    const zoom = f => { X.zoom = clamp(X.zoom * f, 12, 400); draw(); scrollTo(X.t); };
+    click($('#xZi'), () => zoom(1.5)); click($('#xZo'), () => zoom(1 / 1.5));
+
+    // ---- the dual tab ----
+    function show(on) {
+      X.on = on; wrap.hidden = on; ed.hidden = !on; seg.querySelectorAll('[data-x]').forEach(n => n.classList.toggle('on', (n.dataset.x === 'e') === on)); const pcb = $('.rs-pc'); if (pcb) pcb.hidden = on;
+      if (!on) { stop(); drawPrev(); return; }
+      if (!pv.paused) pv.pause();
+      requestAnimationFrame(() => { X.t = clamp(X.t, 0, total()); draw(); select(cueAt(X.t) >= 0 ? cueAt(X.t) : (ST.cues.length ? Math.min(Math.max(X.sel, 0), ST.cues.length - 1) : -1), false); scrollTo(X.t); seekPrev(X.t); if (!ST.cues.length) msg('⚠ စာတန်း မရှိသေးပါ — Step 4 (Voice Over) အရင်လုပ်ပါ။ ဒါမှမဟုတ် SRT import လုပ်ပါ။'); else msg(''); });
+    }
+    seg.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (b) show(b.dataset.x === 'e'); });
+    seg.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const b = e.target.closest('[data-x]'); if (b) { e.preventDefault(); show(b.dataset.x === 'e'); } } });
+    window.addEventListener('resize', () => { if (X.on && !ed.hidden) { draw(); scrollTo(X.t); } });
+    xPage = n => { if (n !== 5) stop(); else if (X.on) show(true); };
+  })();
+
   // ---- final render: real-time canvas + MediaRecorder; video follows the narration timeline ----
   run('#rsRender', async () => {
     if (!ST.file) return log('⚠ ဗီဒီယို မရှိပါ (Step 1)'); if (!ST.mixed) return log('⚠ Voice Over အရင်လုပ်ပါ (Step 4)');
@@ -1547,6 +1757,7 @@
     const lk = document.createElement('div'); lk.className = 'rs-links'; out.appendChild(lk);
     dlBtn(lk, 'ဗီဒီယို ဒေါင်းလုဒ် (.' + ext + ')', () => vblob, 'recap.' + ext);
     dlBtn(lk, 'SRT ဒေါင်းလုဒ်', () => new Blob([rebuildSrt(ST.subs, { preserveIndex: true })], { type: 'text/plain;charset=utf-8' }), 'translated.srt');
+    if (ST.cues.length) dlBtn(lk, 'SRT (ဗီဒီယိုအချိန်) ဒေါင်းလုဒ်', () => new Blob([x_toSrt(ST.cues)], { type: 'text/plain;charset=utf-8' }), 'subtitles-video-time.srt');
     mark(5); prog('Step 5 · Render ✓', 1, (vblob.size / 1048576).toFixed(1) + ' MB'); log('✓ Render ပြီး');
   });
 
