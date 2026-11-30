@@ -5,7 +5,8 @@
   if (!root || typeof synthesizeChunk !== 'function') return;
   const old = root.querySelector('main'); if (old) old.style.display = 'none';
   const el = document.createElement('main'); el.className = 'rs'; root.appendChild(el);
-  const $ = s => el.querySelector(s), $$ = s => [...el.querySelectorAll(s)];
+  let fsBox = null; // the full-screen preview overlay (the player is moved there, so $ must look inside it too)
+  const $ = s => el.querySelector(s) || (fsBox && fsBox.querySelector(s)), $$ = s => [...el.querySelectorAll(s)];
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const opt = (v, t) => `<option value="${v}">${t}</option>`;
   const fmtT = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
@@ -1519,43 +1520,51 @@
   // <rsfs>
   // Full-screen preview (like the reference app): a landscape view that is turned by CSS, so the phone does NOT have to be rotated.
   // The round "rotate" button flips it between turning left and turning right. In a landscape window (or on desktop) it fills the window as is.
+  // Works from both the Render page (#rsFS) and the SRT Edit play row (#xFS). The player is moved to <body> while it is open.
   {
     const css = document.createElement('style');
     css.textContent = '#rsFs{position:fixed;left:0;top:0;z-index:2147483000;background:#000;overflow:hidden;color:#fff;font-family:inherit}' +
       '#rsFs .rs-prev{position:absolute;inset:0;margin:0;padding:0;background:#000}' +
       '#rsFs .rs-prev canvas{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;object-fit:contain;border-radius:0;background:#000;display:block;pointer-events:none}' +
-      '#rsFs .rs-pc{position:absolute;left:0;right:0;bottom:0;margin:0;padding:36px 18px 16px;display:flex;align-items:center;gap:12px;background:linear-gradient(to top,rgba(0,0,0,.82),rgba(0,0,0,0))}' +
+      '#rsFs .rs-pc,#rsFs.xmode .x-bar{position:absolute;left:0;right:0;bottom:0;margin:0;padding:36px 18px 16px;display:flex;align-items:center;gap:12px;background:linear-gradient(to top,rgba(0,0,0,.82),rgba(0,0,0,0))}' +
+      '#rsFs.xmode .rs-pc,#rsFs:not(.xmode) .x-bar{display:none!important}' +
       '#rsFs .rs-pc input[type=range]{flex:1;min-width:0;width:auto;margin:0}' +
-      '#rsFs .rs-pc span{color:#fff;font-size:13px;white-space:nowrap}' +
-      '#rsFs .rs-ic{display:grid;place-items:center;width:46px;height:46px;min-height:46px;padding:0;border-radius:50%;border:1.5px solid #ff8a4c;background:rgba(0,0,0,.5);color:#ff8a4c;font-size:16px;flex:none;cursor:pointer}' +
+      '#rsFs .rs-pc span,#rsFs .x-bar b{color:#fff;font-size:13px;white-space:nowrap}' +
+      '#rsFs #xZo,#rsFs #xZi{display:none}' +
+      '#rsFs .rs-ic,#rsFs .x-ic.g{display:grid;place-items:center;width:46px;height:46px;min-height:46px;padding:0;border-radius:50%;border:1.5px solid #ff8a4c;background:rgba(0,0,0,.5);color:#ff8a4c;font-size:16px;flex:none;cursor:pointer}' +
+      '#rsFs #xPlay{width:46px;height:46px}' +
       '.rsfs-only{display:none!important}#rsFs .rsfs-only{display:grid!important}';
     document.head.appendChild(css);
-    const prev = pc.parentElement, fsBtn = $('#rsFS'), rotBtn = $('#rsFsRot');
-    let box = null, ph = null, isOpen = false, pushed = false, portDir = 1, landFlip = false;
+    const prev = pc.parentElement;
+    let ph = null, isOpen = false, pushed = false, portDir = 1, landFlip = false;
+    const setIcons = cls => document.querySelectorAll('#rsFS i, #xFS i').forEach(i => { i.className = 'fa-solid ' + cls; });
     const layout = () => {
-      if (!box) return; const w = window.innerWidth, h = window.innerHeight, st = box.style; st.transformOrigin = '0 0';
+      if (!fsBox) return; const w = window.innerWidth, h = window.innerHeight, st = fsBox.style; st.transformOrigin = '0 0';
       if (w > h) { st.width = w + 'px'; st.height = h + 'px'; st.transform = landFlip ? `translate(${w}px,${h}px) rotate(180deg)` : 'none'; }
       else { st.width = h + 'px'; st.height = w + 'px'; st.transform = portDir === 1 ? `translateX(${w}px) rotate(90deg)` : `translateY(${h}px) rotate(-90deg)`; }
     };
     const openFs = () => {
       if (isOpen) return; if (!pv.videoWidth) return log('⚠ ဗီဒီယို အရင်ရွေးပါ');
       isOpen = true; ph = document.createComment('rsfs'); prev.replaceWith(ph);
-      box = document.createElement('div'); box.id = 'rsFs'; box.appendChild(prev); document.body.appendChild(box);
-      fsBtn.firstElementChild.className = 'fa-solid fa-compress'; layout();
+      fsBox = document.createElement('div'); fsBox.id = 'rsFs'; fsBox.classList.toggle('xmode', !!X.on); fsBox.appendChild(prev); document.body.appendChild(fsBox);
+      setIcons('fa-compress'); layout();
       try { history.pushState({ rsfs: 1 }, ''); pushed = true; } catch (e) { pushed = false; }
       drawPrev();
     };
     const closeFs = fromPop => {
       if (!isOpen) return; isOpen = false;
       if (ph && ph.parentNode) ph.parentNode.replaceChild(prev, ph); ph = null;
-      if (box) box.remove(); box = null;
-      fsBtn.firstElementChild.className = 'fa-solid fa-expand';
+      if (fsBox) fsBox.remove(); fsBox = null;
+      setIcons('fa-expand');
       if (pushed && !fromPop) { pushed = false; try { history.back(); } catch (e) { /* ignore */ } } else pushed = false;
       drawPrev();
     };
-    fsBtn.addEventListener('click', () => (isOpen ? closeFs() : openFs()));
-    rotBtn.addEventListener('click', () => { if (window.innerWidth > window.innerHeight) landFlip = !landFlip; else portDir = -portDir; layout(); });
-    document.addEventListener('click', e => { if (isOpen && box && box.contains(e.target) && !e.target.closest('.rs-pc')) $('#rsPP').click(); }); // tap the picture = play / pause
+    document.addEventListener('click', e => {
+      const t = e.target; if (!t || !t.closest) return;
+      if (t.closest('#rsFS, #xFS')) return isOpen ? closeFs() : openFs();
+      if (t.closest('#rsFsRot, #xFsRot')) { if (window.innerWidth > window.innerHeight) landFlip = !landFlip; else portDir = -portDir; return layout(); }
+      if (isOpen && fsBox && fsBox.contains(t) && !t.closest('.rs-pc, .x-bar')) { const b = $(X.on ? '#xPlay' : '#rsPP'); if (b) b.click(); } // tap the picture = play / pause
+    });
     window.addEventListener('resize', layout); window.addEventListener('orientationchange', () => setTimeout(layout, 200));
     window.addEventListener('popstate', () => { if (isOpen) { pushed = false; closeFs(true); } });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen) closeFs(); });
@@ -1779,7 +1788,7 @@
     const ed = document.createElement('div'); ed.id = 'rs5E'; ed.hidden = true;
     ed.innerHTML = `
       <div class="x-bar"><div class="x-ic" id="xPlay" tabindex="0" aria-label="Play"><i class="fa-solid fa-play"></i></div><b id="xTime">0:00 / 0:00</b><span style="flex:1"></span>
-        <div class="x-ic g" id="xZo" tabindex="0" aria-label="Zoom out"><i class="fa-solid fa-magnifying-glass-minus"></i></div><div class="x-ic g" id="xZi" tabindex="0" aria-label="Zoom in"><i class="fa-solid fa-magnifying-glass-plus"></i></div></div>
+        <div class="x-ic g" id="xZo" tabindex="0" aria-label="Zoom out"><i class="fa-solid fa-magnifying-glass-minus"></i></div><div class="x-ic g" id="xZi" tabindex="0" aria-label="Zoom in"><i class="fa-solid fa-magnifying-glass-plus"></i></div><div class="x-ic g rsfs-only" id="xFsRot" tabindex="0" aria-label="Rotate screen"><i class="fa-solid fa-rotate"></i></div><div class="x-ic g" id="xFS" tabindex="0" aria-label="Fullscreen"><i class="fa-solid fa-expand"></i></div></div>
       <div class="x-tlw"><div class="x-head"></div><div class="x-tl" id="xTl"><div class="x-row"><i class="x-sp" id="xSpL"></i>
         <div class="x-c" id="xC"><div class="x-rul" id="xRul"></div><div class="x-lbl">SRT</div><div class="x-trk" id="xSub"></div><div class="x-lbl">VIDEO</div><div class="x-trk v" id="xVid"></div><div class="x-lbl">VOICE</div><canvas class="x-wave" id="xWave" height="36"></canvas></div>
         <i class="x-sp" id="xSpR"></i></div></div></div>
