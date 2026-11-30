@@ -2017,6 +2017,17 @@
 
   // ---- History hooks: save / reopen a project (used by history.js) ----
   window.RecapStudio = {
+    // used by autosave.js: which step page is open, jump to a step, is a project loaded, and the overlay items (text / blur) that are not part of the History record
+    page() { return $('#rsPage').hidden ? 0 : (parseInt((($('#rsPT').textContent || '').match(/\d+/) || [0])[0], 10) || 0); },
+    go(n) { if (n >= 1 && n <= STEPS.length) go(n); },
+    isEmpty() { return !ST.file && !ST.subs.length; },
+    extra() { return { items: S.items.filter(x => x.type !== 'img').map(x => ({ ...x })) }; },
+    async applyExtra(o) {
+      if (!o || !Array.isArray(o.items) || !o.items.length) return;
+      S.items = o.items.map(x => ({ ...x })); select(-1);
+      for (const f of new Set(S.items.filter(x => x.type === 'text').map(x => x.font || 'def'))) await loadFont(f);
+      drawPrev();
+    },
     async snapshot() {
       if (!ST.file && !ST.subs.length) return null;
       if (!ST.hid) ST.hid = 'recap-' + Date.now();
