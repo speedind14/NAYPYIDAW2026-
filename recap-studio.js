@@ -1728,6 +1728,32 @@
       <input id="xImp" type="file" accept=".srt,.txt,text/plain" hidden>`;
     const rh = document.createElement('h4'); rh.className = 'rs-h4'; rh.id = 'xRH'; rh.hidden = true; rh.style.display = 'none';
     sec.insertBefore(ed, wrap); sec.insertBefore(rh, wrap);
+    // YouTube-style player: video + play row + Render | SRT Edit stay at the top; everything below scrolls under them
+    const dock = document.createElement('div'); dock.className = 'rs-dock';
+    sec.insertBefore(dock, prevBox); dock.append(prevBox, seg);
+    const xbar = ed.querySelector('.x-bar'); xbar.hidden = true; prevBox.appendChild(xbar); // the editor's play row sits right under the video too
+    // move the page so that "node" starts just below the pinned player
+    const underDock = node => window.scrollBy({ top: node.getBoundingClientRect().top - dock.offsetHeight - 8, behavior: 'smooth' }); // offsetHeight: where the player ends once it is pinned
+    // a settings icon was tapped: if the top of its panel is hidden behind the player, bring it into view
+    sec.querySelectorAll('.rs-ibar .rs-tab').forEach(t => click(t, () => requestAnimationFrame(() => {
+      const pn = sec.querySelector('.rs-panel:not([hidden])'); if (pn && pn.getBoundingClientRect().top < dock.getBoundingClientRect().bottom) underDock(pn);
+    })));
+    // while typing on a phone the keyboard takes half the screen: shrink the player and keep the text box right below it
+    const isField = n => !!n && sec.contains(n) && n.matches('textarea, input[type=text], input[type=number]') && !n.readOnly;
+    const coarse = window.matchMedia('(pointer: coarse)'), vv = window.visualViewport; let fitT = 0, kbSeen = false;
+    const fitField = () => {
+      const n = document.activeElement; if (!isField(n) || !sec.classList.contains('rs-typing')) return;
+      const r = n.getBoundingClientRect(), top = dock.getBoundingClientRect().bottom, bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+      if (r.top < top + 4 || r.bottom > bottom - 4) window.scrollBy(0, r.top - dock.offsetHeight - 8);
+    };
+    const fitSoon = ms => { clearTimeout(fitT); fitT = setTimeout(fitField, ms); };
+    sec.addEventListener('focusin', e => { if (coarse.matches && isField(e.target)) { sec.classList.add('rs-typing'); fitSoon(350); } });
+    sec.addEventListener('focusout', () => setTimeout(() => { if (!isField(document.activeElement)) { sec.classList.remove('rs-typing'); kbSeen = false; } }, 250));
+    if (vv) vv.addEventListener('resize', () => {
+      if (!sec.classList.contains('rs-typing')) return;
+      if (vv.height < window.screen.height * 0.6) { kbSeen = true; fitSoon(80); } else if (kbSeen && vv.height > window.screen.height * 0.72) { kbSeen = false; sec.classList.remove('rs-typing'); } // keyboard closed
+    });
+    sec.addEventListener('pointerup', e => { if (coarse.matches && isField(e.target) && document.activeElement === e.target && !sec.classList.contains('rs-typing')) { sec.classList.add('rs-typing'); fitSoon(350); } }); // tapped again after closing the keyboard
 
     const tl = $('#xTl'), C = $('#xC'), esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const total = () => { vplan(); const P = ST.plan[ST.plan.length - 1], Q = ST.cues[ST.cues.length - 1]; return Math.max(ST.mixed ? ST.mixed.duration : 0, Q ? Q.b : 0, P ? P.o + P.len : 0, 1); };
@@ -1780,7 +1806,7 @@
     function select(i, jump) {
       X.sel = i; const c = ST.cues[i]; $('#xSel').hidden = !c;
       C.querySelectorAll('.x-cue').forEach(n => n.classList.toggle('on', +n.dataset.i === i)); handles(); $('#xList').querySelectorAll('.x-li').forEach(n => n.classList.toggle('on', +n.dataset.i === i));
-      if (c) { if (document.activeElement !== $('#xTxt')) $('#xTxt').value = c.text; fields(); const row = $('#xList').querySelector('.x-li.on'); if (row && !X.playing) row.scrollIntoView({ block: 'nearest' }); }
+      if (c) { if (document.activeElement !== $('#xTxt')) $('#xTxt').value = c.text; fields(); const L = $('#xList'), row = L.querySelector('.x-li.on'); if (row && !X.playing) { const a = L.getBoundingClientRect(), b = row.getBoundingClientRect(); if (b.top < a.top) L.scrollTop -= a.top - b.top; else if (b.bottom > a.bottom) L.scrollTop += b.bottom - a.bottom; } }
       if (c && jump) { X.t = c.a + 0.01; scrollTo(X.t); xTime(); seekPrev(X.t); }
     }
     const redo = i => { ST.cues.sort((p, q) => p.a - q.a); draw(); select(i, false); seekPrev(X.t); dirty(); };
@@ -1791,7 +1817,10 @@
       X.t = t; xTime(); const i = cueAt(t); if (i >= 0 && i !== X.sel) select(i, false); seekPrev(t);
     });
     C.addEventListener('click', e => { const n = e.target.closest('.x-cue'); if (n) select(+n.dataset.i, true); });
-    $('#xList').addEventListener('click', e => { const n = e.target.closest('.x-li'); if (n) select(+n.dataset.i, true); });
+    $('#xList').addEventListener('click', e => {
+      const n = e.target.closest('.x-li'); if (!n) return; if (X.playing) stop(); select(+n.dataset.i, true);
+      requestAnimationFrame(() => { const r = $('#xSel').getBoundingClientRect(); if (r.top < dock.getBoundingClientRect().bottom || r.bottom > window.innerHeight - 100) underDock($('#xSel')); });
+    });
 
     // ---- drag the two handles of the selected subtitle ----
     tl.addEventListener('pointerdown', e => { const h = e.target.closest('.x-h'); const c = ST.cues[X.sel]; if (!h || !c) return; e.preventDefault(); h.setPointerCapture(e.pointerId); X.drag = { k: h.dataset.e, x0: e.clientX, v0: c[h.dataset.e], pushed: false }; });
@@ -1884,13 +1913,14 @@
 
     // ---- the dual tab ----
     function show(on) {
-      X.on = on; wrap.hidden = false; rh.hidden = !on; ed.hidden = !on; seg.querySelectorAll('[data-x]').forEach(n => n.classList.toggle('on', (n.dataset.x === 'e') === on)); const pcb = $('.rs-pc'); if (pcb) pcb.hidden = on;
+      X.on = on; wrap.hidden = false; rh.hidden = !on; ed.hidden = !on; seg.querySelectorAll('[data-x]').forEach(n => n.classList.toggle('on', (n.dataset.x === 'e') === on)); const pcb = $('.rs-pc'); if (pcb) pcb.hidden = on; xbar.hidden = !on;
       if (!on) { stop(); drawPrev(); return; }
       if (!pv.paused) pv.pause();
       requestAnimationFrame(() => { X.t = clamp(X.t, 0, total()); draw(); select(cueAt(X.t) >= 0 ? cueAt(X.t) : (ST.cues.length ? Math.min(Math.max(X.sel, 0), ST.cues.length - 1) : -1), false); scrollTo(X.t); seekPrev(X.t); $('#xMode').textContent = noVo() ? 'Voice Over မရှိ → video ရဲ့ မူရင်းအသံ + SRT (video အချိန်) နဲ့ အလုပ်လုပ်ပါမယ်။ အောက်က Render settings ညှိပြီး Start render နှိပ်ပါ။' : 'Voice Over timeline နဲ့ အလုပ်လုပ်နေသည်';
       msg(''); });
     }
-    seg.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (b) show(b.dataset.x === 'e'); });
+    const fromTop = () => requestAnimationFrame(() => { if (sec.getBoundingClientRect().top < 0) sec.scrollIntoView({ block: 'start' }); });
+    seg.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (b) { show(b.dataset.x === 'e'); fromTop(); } });
     seg.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const b = e.target.closest('[data-x]'); if (b) { e.preventDefault(); show(b.dataset.x === 'e'); } } });
     window.addEventListener('resize', () => { if (X.on && !ed.hidden) { draw(); scrollTo(X.t); } });
     pv.addEventListener('loadeddata', () => { if (X.on) setTimeout(() => { X.t = 0; X.sel = -1; show(true); }, 500); });
