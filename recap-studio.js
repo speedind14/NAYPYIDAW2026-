@@ -2067,3 +2067,15 @@
     }
   };
 })();
+
+// ---- Step 5 · Render: Stop button is always readable ----
+// Solid red with white text while a render is running; a calm grey (full opacity, readable text) while nothing is running.
+// Uses the button's id so it wins over any rs-stop / :disabled rule of redesign.css, in the light and the dark theme.
+(function () {
+  const st = document.createElement('style');
+  st.textContent = 'html[data-theme] main button#rsStopR{background:#d6282b!important;color:#fff!important;border:1px solid #d6282b!important;opacity:1!important;box-shadow:0 6px 16px rgba(214,40,43,.28)!important;text-shadow:none!important;cursor:pointer}' +
+    'html[data-theme] main button#rsStopR *{color:#fff!important;opacity:1!important}' +
+    'html[data-theme] main button#rsStopR:disabled{background:var(--tint2)!important;color:var(--mute)!important;border:1px solid var(--line)!important;box-shadow:none!important;opacity:1!important;cursor:not-allowed}' +
+    'html[data-theme] main button#rsStopR:disabled *{color:var(--mute)!important}';
+  document.head.appendChild(st);
+})();
