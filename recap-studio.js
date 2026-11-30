@@ -212,7 +212,7 @@
       <div class="rs-note" id="rsRNote">ဗီဒီယိုကို အသံအလိုက် အမြန်/အနှေး ညှိထုတ်မှာမို့ အရှည်က အသံအရှည်အတိုင်း ဖြစ်ပါမယ်။ Render ပြီးတဲ့အထိ ဒီစာမျက်နှာကို ဖွင့်ထားပါ။</div>
       <h4 class="rs-h4">Output</h4><div id="rsOut"><div class="rs-note">Render ပြီးရင် ရလဒ်ဗီဒီယို ဒီမှာ ပေါ်မယ်။</div></div></section>
   </div>
-  <div class="rs-pg" id="rsPg" hidden><div class="rs-pgh"><b id="rsPgL">Progress</b><span id="rsPgN">0%</span></div><div class="rs-bar"><i id="rsBar"></i></div><small id="rsPgD"></small></div>
+  <div class="rs-pg" id="rsPg" hidden><div class="rs-pgh"><b id="rsPgL">Progress</b><span id="rsPgN">0%</span><span id="rsPgX" role="button" tabindex="0" aria-label="ပိတ်">✕</span></div><div class="rs-bar"><i id="rsBar"></i></div><small id="rsPgD"></small></div>
   <div id="rsWmSheet" class="rs-sheet" hidden><div class="rs-sbox">
     <div class="rs-handle"></div>
     <div class="rs-sh"><h3>Watermarks</h3><div id="rsWmX" class="rs-x" tabindex="0"><i class="fa-solid fa-xmark"></i></div></div>
@@ -229,18 +229,38 @@
   const log = m => { const b = $('#rsLog'); b.textContent += '\n' + m; b.scrollTop = b.scrollHeight; };
   // One progress card for every long job: label + bar + number (+ detail such as "3 / 12"). No label = keep the current one.
   const setTxt = (id, t) => { const n = $(id); if (n.textContent !== t) n.textContent = t; };
-  const bar = p => { const v = Math.round(clamp(+p || 0, 0, 1) * 100), pg = $('#rsPg'); pg.hidden = false; pg.classList.remove('busy', 'err'); $('#rsBar').style.width = v + '%'; setTxt('#rsPgN', v + '%'); };
-  const prog = (label, p, detail) => { // p = 0..1, or null when the length of the job is unknown (moving bar + "…")
-    const pg = $('#rsPg'); pg.hidden = false; if (label != null) setTxt('#rsPgL', label); setTxt('#rsPgD', detail || '');
-    if (p == null) { pg.classList.remove('err'); pg.classList.add('busy'); $('#rsBar').style.width = ''; setTxt('#rsPgN', '…'); } else bar(p);
+  // The card is only there while it has something to say: it leaves by itself once the work is done, so it does not
+  // eat into the editing space. While work is running it stays; an error stays until it is closed (✕ / tap / other step).
+  let pgBusy = 0, pgTimer = 0, pgUse = 0; // button jobs still running · pending auto-hide · how often the card was written
+  const idle = () => { clearTimeout(pgTimer); const pg = $('#rsPg'); pg.hidden = true; pg.classList.remove('bye'); };
+  const pgShow = () => { const pg = $('#rsPg'); clearTimeout(pgTimer); pgUse++; pg.hidden = false; pg.classList.remove('bye', 'err', 'full'); return pg; };
+  const pgLater = ms => { clearTimeout(pgTimer); pgTimer = setTimeout(() => { $('#rsPg').classList.add('bye'); pgTimer = setTimeout(idle, 350); }, ms); };
+  const pgOver = () => { const c = $('#rsPg').classList; return c.contains('full') || c.contains('err'); };
+  const pgTidy = () => { if (!pgBusy && pgOver()) idle(); };
+  const bar = p => {
+    const v = Math.round(clamp(+p || 0, 0, 1) * 100), pg = pgShow(); pg.classList.remove('busy'); $('#rsBar').style.width = v + '%'; setTxt('#rsPgN', v + '%');
+    if (v === 100) { pg.classList.add('full'); if (!pgBusy) pgLater(2500); } // inside a button job, wait until the whole job has ended
   };
-  const idle = () => { $('#rsPg').hidden = true; };
-  const failBar = () => { const pg = $('#rsPg'); if (pg.hidden) return; pg.classList.remove('busy'); pg.classList.add('err'); setTxt('#rsPgD', 'မအောင်မြင်ပါ — အောက်က log ကို ကြည့်ပါ'); };
+  const prog = (label, p, detail) => { // p = 0..1, or null when the length of the job is unknown (moving bar + "…")
+    if (label != null) setTxt('#rsPgL', label); setTxt('#rsPgD', detail || '');
+    if (p == null) { pgShow().classList.add('busy'); $('#rsBar').style.width = ''; setTxt('#rsPgN', '…'); } else bar(p);
+  };
+  const failBar = () => { const pg = pgShow(); pg.classList.remove('busy'); pg.classList.add('err'); setTxt('#rsPgD', 'မအောင်မြင်ပါ — အောက်က log ကို ကြည့်ပါ'); };
   const run = (id, fn) => $(id).addEventListener('click', async e => {
-    const b = e.currentTarget; b.disabled = true;
-    try { await fn(); } catch (err) { log('✗ ' + ((err && err.message) || err)); failBar(); } finally { b.disabled = false; }
+    const b = e.currentTarget, use = pgUse; b.disabled = true; pgBusy++;
+    try { await fn(); } catch (err) {
+      log('✗ ' + ((err && err.message) || err));
+      if (pgUse === use) { setTxt('#rsPgL', 'အလုပ် မပြီးပါ'); setTxt('#rsPgN', ''); $('#rsBar').style.width = '0%'; } // don't show the error under an older job's name
+      failBar();
+    } finally {
+      b.disabled = false; pgBusy--;
+      const c = $('#rsPg').classList;
+      // finished, stopped or ended early: hide soon. A job that never touched the card leaves a still-moving bar alone.
+      if (!pgBusy && !$('#rsPg').hidden && !c.contains('err') && (pgUse !== use || !c.contains('busy'))) pgLater(c.contains('full') ? 2500 : 3500);
+    }
   });
   const click = (node, fn) => { node.addEventListener('click', fn); node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(e); } }); };
+  click($('#rsPg'), () => { if (pgOver()) idle(); });
 
   // <fixMp4>
   // MediaRecorder writes a *fragmented* MP4 (no duration / sample tables). Browsers scan it fine, but VN / CapCut / most
@@ -438,7 +458,7 @@
   }
   const mark = n => { ST.done[n] = true; refreshList(); if (window.History2) History2.recapDirty(); };
   function go(n) {
-    $('#rsList').hidden = true; $('#rsPage').hidden = false; $('#rsPT').textContent = `Step ${n} · ${STEPS[n - 1]}`;
+    pgTidy(); $('#rsList').hidden = true; $('#rsPage').hidden = false; $('#rsPT').textContent = `Step ${n} · ${STEPS[n - 1]}`;
     $$('#rsPage section').forEach(s => { s.hidden = +s.dataset.p !== n; }); syncAll(); if (n === 1) edShow(); else edV.pause(); if (n === 3 && !$('#rsTlManual').hidden) refreshParts(); if (n === 5) drawPrev(); xPage(n);
   }
   $$('.rs-step').forEach(d => click(d, () => go(+d.dataset.s)));
@@ -449,7 +469,7 @@
     b.addEventListener('click', () => { if (n < STEPS.length) go(n + 1); else { pv.pause(); edV.pause(); $('#rsPage').hidden = true; $('#rsList').hidden = false; refreshList(); } window.scrollTo({ top: 0, behavior: 'smooth' }); });
     sec.appendChild(b);
   });
-  click($('#rsBack'), () => { pv.pause(); edV.pause(); $('#rsPage').hidden = true; $('#rsList').hidden = false; refreshList(); });
+  click($('#rsBack'), () => { pgTidy(); pv.pause(); edV.pause(); $('#rsPage').hidden = true; $('#rsList').hidden = false; refreshList(); });
   refreshList();
 
   function renderSegs() {

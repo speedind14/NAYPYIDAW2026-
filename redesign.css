@@ -289,7 +289,10 @@ html[data-theme] main button.vo-fs{flex:none;min-height:38px;padding:0 12px;back
 /* Recap Studio: progress card (label + bar + number), sticks above the bottom bar while a job runs */
 .rs-pg{position:sticky;bottom:calc(92px + env(safe-area-inset-bottom));z-index:6;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 12px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:6px}
 .rs-pgh{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
-.rs-pgh b{font-size:13.5px;min-width:0}
+.rs-pgh b{font-size:13.5px;min-width:0;flex:1}
+#rsPgX{display:none;align-self:center;margin:-8px -8px -8px 0;padding:8px 10px;font-size:14px;line-height:1;color:var(--mute);cursor:pointer}
+.rs-pg.full,.rs-pg.err{cursor:pointer}.rs-pg.full #rsPgX,.rs-pg.err #rsPgX{display:block}
+.rs-pg{transition:opacity .3s,transform .3s}.rs-pg.bye{opacity:0;transform:translateY(10px);pointer-events:none}
 #rsPgN{font-size:18px;font-weight:800;color:var(--b1);font-variant-numeric:tabular-nums;flex:none}
 .rs-pg small{font-size:12px;color:var(--mute);min-height:1.2em}
 .rs-pg.busy .rs-bar i{width:38%!important;animation:rsInd 1.3s ease-in-out infinite}
