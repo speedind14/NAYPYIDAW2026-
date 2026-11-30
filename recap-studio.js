@@ -134,7 +134,7 @@
       <audio id="rsAudio" hidden></audio><div id="rsVoLinks" class="rs-links"></div></section>
     <section class="rs-card holo-glass" data-p="5">
       <div class="rs-prev"><canvas id="rsPrev" width="640" height="360"></canvas>
-        <div class="rs-pc"><button id="rsPP" class="rs-ic" aria-label="Play"><i class="fa-solid fa-play"></i></button><input id="rsSeek" type="range" min="0" max="1000" value="0"><span id="rsT">0:00</span><button id="rsFS" class="rs-ic" aria-label="Fullscreen"><i class="fa-solid fa-expand"></i></button></div></div>
+        <div class="rs-pc"><button id="rsPP" class="rs-ic" aria-label="Play"><i class="fa-solid fa-play"></i></button><input id="rsSeek" type="range" min="0" max="1000" value="0"><span id="rsT">0:00</span><button id="rsFsRot" class="rs-ic rsfs-only" type="button" aria-label="Rotate screen"><i class="fa-solid fa-rotate"></i></button><button id="rsFS" class="rs-ic" aria-label="Fullscreen"><i class="fa-solid fa-expand"></i></button></div></div>
       <div class="rs-panels">
         <div class="rs-panel" data-t="ratio"><h4 class="rs-h4">OUTPUT RATIO</h4>${tiles('ratio', [['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['orig', 'Original'], ['3:4', '3:4'], ['4:3', '4:3'], ['4:5', '4:5']])}</div>
         <div class="rs-panel" data-t="thumb" hidden><h4 class="rs-h4">THUMBNAIL</h4>
@@ -1516,7 +1516,51 @@
   pv.addEventListener('play', () => { ico('pause'); if (!praf) ploop(); }); pv.addEventListener('pause', () => ico('play'));
   $('#rsPP').addEventListener('click', () => { if (!pv.videoWidth) return log('⚠ ဗီဒီယို အရင်ရွေးပါ'); pv.paused ? pv.play() : pv.pause(); });
   $('#rsSeek').addEventListener('input', () => { seeking = true; pv.currentTime = e2s($('#rsSeek').value / 1000 * (edDur() || pv.duration || 0)); });
-  $('#rsFS').addEventListener('click', () => { if (pc.requestFullscreen) pc.requestFullscreen(); });
+  // <rsfs>
+  // Full-screen preview (like the reference app): a landscape view that is turned by CSS, so the phone does NOT have to be rotated.
+  // The round "rotate" button flips it between turning left and turning right. In a landscape window (or on desktop) it fills the window as is.
+  {
+    const css = document.createElement('style');
+    css.textContent = '#rsFs{position:fixed;left:0;top:0;z-index:2147483000;background:#000;overflow:hidden;color:#fff;font-family:inherit}' +
+      '#rsFs .rs-prev{position:absolute;inset:0;margin:0;padding:0;background:#000}' +
+      '#rsFs .rs-prev canvas{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;object-fit:contain;border-radius:0;background:#000;display:block;pointer-events:none}' +
+      '#rsFs .rs-pc{position:absolute;left:0;right:0;bottom:0;margin:0;padding:36px 18px 16px;display:flex;align-items:center;gap:12px;background:linear-gradient(to top,rgba(0,0,0,.82),rgba(0,0,0,0))}' +
+      '#rsFs .rs-pc input[type=range]{flex:1;min-width:0;width:auto;margin:0}' +
+      '#rsFs .rs-pc span{color:#fff;font-size:13px;white-space:nowrap}' +
+      '#rsFs .rs-ic{display:grid;place-items:center;width:46px;height:46px;min-height:46px;padding:0;border-radius:50%;border:1.5px solid #ff8a4c;background:rgba(0,0,0,.5);color:#ff8a4c;font-size:16px;flex:none;cursor:pointer}' +
+      '.rsfs-only{display:none!important}#rsFs .rsfs-only{display:grid!important}';
+    document.head.appendChild(css);
+    const prev = pc.parentElement, fsBtn = $('#rsFS'), rotBtn = $('#rsFsRot');
+    let box = null, ph = null, isOpen = false, pushed = false, portDir = 1, landFlip = false;
+    const layout = () => {
+      if (!box) return; const w = window.innerWidth, h = window.innerHeight, st = box.style; st.transformOrigin = '0 0';
+      if (w > h) { st.width = w + 'px'; st.height = h + 'px'; st.transform = landFlip ? `translate(${w}px,${h}px) rotate(180deg)` : 'none'; }
+      else { st.width = h + 'px'; st.height = w + 'px'; st.transform = portDir === 1 ? `translateX(${w}px) rotate(90deg)` : `translateY(${h}px) rotate(-90deg)`; }
+    };
+    const openFs = () => {
+      if (isOpen) return; if (!pv.videoWidth) return log('⚠ ဗီဒီယို အရင်ရွေးပါ');
+      isOpen = true; ph = document.createComment('rsfs'); prev.replaceWith(ph);
+      box = document.createElement('div'); box.id = 'rsFs'; box.appendChild(prev); document.body.appendChild(box);
+      fsBtn.firstElementChild.className = 'fa-solid fa-compress'; layout();
+      try { history.pushState({ rsfs: 1 }, ''); pushed = true; } catch (e) { pushed = false; }
+      drawPrev();
+    };
+    const closeFs = fromPop => {
+      if (!isOpen) return; isOpen = false;
+      if (ph && ph.parentNode) ph.parentNode.replaceChild(prev, ph); ph = null;
+      if (box) box.remove(); box = null;
+      fsBtn.firstElementChild.className = 'fa-solid fa-expand';
+      if (pushed && !fromPop) { pushed = false; try { history.back(); } catch (e) { /* ignore */ } } else pushed = false;
+      drawPrev();
+    };
+    fsBtn.addEventListener('click', () => (isOpen ? closeFs() : openFs()));
+    rotBtn.addEventListener('click', () => { if (window.innerWidth > window.innerHeight) landFlip = !landFlip; else portDir = -portDir; layout(); });
+    document.addEventListener('click', e => { if (isOpen && box && box.contains(e.target) && !e.target.closest('.rs-pc')) $('#rsPP').click(); }); // tap the picture = play / pause
+    window.addEventListener('resize', layout); window.addEventListener('orientationchange', () => setTimeout(layout, 200));
+    window.addEventListener('popstate', () => { if (isOpen) { pushed = false; closeFs(true); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen) closeFs(); });
+  }
+  // </rsfs>
   const select = i => { S.sel = i; const it = S.items[i]; $('#rsSelBox').hidden = !it; if (it) { $('#rsSelName').textContent = it.type === 'text' ? '“' + it.text + '”' : it.type === 'img' ? 'Photo' : 'Blur box'; $('#rsItSize').value = it.size; $('#rsItOp').value = it.op; $('#rsItOp').disabled = it.type === 'blur'; if (it.type === 'text') txtFontSel.value = it.font || 'def'; if (it.type === 'img') $('#rsShape').value = it.shape || 'rect'; } drawPrev(); };
   const pos = e => { const r = pc.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * pc.width, (e.clientY - r.top) / r.height * pc.height]; };
   pc.addEventListener('pointerdown', e => {
