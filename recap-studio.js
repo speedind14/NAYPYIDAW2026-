@@ -2006,21 +2006,7 @@
   })();
 
   // ---- final render: real-time canvas + MediaRecorder; video follows the narration timeline ----
-  let rend = null, noteSaved = null; // rend = the render that is running (or paused): { paused, at, resume(), finish(), restart() }
-  const R_PLAY = '<i class="fa-solid fa-play"></i> Start render', R_STOP = '<i class="fa-solid fa-stop"></i> Stop';
-  function setBtns(mode, at, tot) { // 'run' | 'pause' | 'idle'
-    const r = $('#rsRender'), b = $('#rsStopR'), n = $('#rsRNote'); if (!r || !b || !n) return;
-    if (mode === 'pause') {
-      if (noteSaved == null) noteSaved = n.innerHTML;
-      r.disabled = false; r.innerHTML = '<i class="fa-solid fa-play"></i> Resume · ' + fmtT(at); b.disabled = false; b.innerHTML = '<i class="fa-solid fa-flag-checkered"></i> Finish';
-      n.innerHTML = 'ရပ်ထားတယ် <b>' + fmtT(at) + ' / ' + fmtT(tot) + '</b> — <b>Resume</b> နှိပ်ရင် ဒီနေရာကနေ ဆက်မယ်၊ <b>Finish</b> နှိပ်ရင် ဒီထိ ရတဲ့အပိုင်းကို output ထုတ်မယ်။ <span class="rs-lnk" id="rsRst" role="button" tabindex="0">အစကပြန်စမည်</span>';
-      const k = $('#rsRst'); if (k) { const go = () => rend && rend.restart(); k.onclick = go; k.onkeydown = e => { if (e.key === 'Enter') go(); }; }
-      return;
-    }
-    r.innerHTML = R_PLAY; b.innerHTML = R_STOP; r.disabled = mode === 'run'; b.disabled = mode !== 'run';
-    if (noteSaved != null) { n.innerHTML = noteSaved; noteSaved = null; }
-  }
-  const renderJob = async () => {
+  run('#rsRender', async () => {
     if (!ST.file) return log('⚠ ဗီဒီယို မရှိပါ (Step 1)');
     await layoutJob;
     const noV = noVo(), keep = !noV && !!ST.keep, spans = keep ? speechNow(edDur() || ST.dur) : [];
@@ -2050,33 +2036,18 @@
     const parts = []; rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
     const plan = ST.plan, cues = ST.cues, last = plan[plan.length - 1], total = last ? last.o + last.len : 1; let pi = -1, t0 = 0, ended = false;
     let wake = null; try { wake = await navigator.wakeLock.request('screen'); } catch (e) { /* optional */ }
-    const btn = $('#rsStopR'), rBtn = $('#rsRender'); let discard = false, loopId = 0, playing = false; const R = rend = { paused: false, at: 0 };
-    const finish = () => { if (ended) return; ended = true; loopId++; R.paused = false; v.pause(); try { vs.stop(); ms && ms.stop(); } catch (e) { /* stopped */ } try { rec.stop(); } catch (e) { /* already stopped */ } setBtns('run'); btn.disabled = true; };
-    // Stop = pause here (picture, voice and recorder all wait); Start render = go on from the same second
-    const pauseNow = async () => {
-      if (ended || R.paused) return; R.paused = true; loopId++; v.pause();
-      try { if (rec.state === 'recording') rec.pause(); } catch (e) { /* ignore */ } try { await ac.suspend(); } catch (e) { /* ignore */ }
-      R.at = Math.max(ac.currentTime - t0, 0); setBtns('pause', R.at, total);
-      prog('Step 5 · ရပ်ထားသည်', clamp(R.at / total, 0, 1), fmtT(R.at) + ' / ' + fmtT(total) + ' — Start render နှိပ်ရင် ဒီနေရာကနေ ဆက်မယ်'); log('⏸ ' + fmtT(R.at) + ' မှာ ရပ်ထားတယ် — Start render (Resume) နှိပ်ရင် ဆက်မယ်');
-    };
-    R.resume = async () => {
-      if (ended || !R.paused) return;
-      if (!wake || wake.released) { try { wake = await navigator.wakeLock.request('screen'); } catch (e) { /* optional */ } }
-      if (playing) { try { await v.play(); } catch (e) { /* ignore */ } }
-      try { await ac.resume(); } catch (e) { /* ignore */ } try { if (rec.state === 'paused') rec.resume(); } catch (e) { /* ignore */ }
-      R.paused = false; setBtns('run'); log('▶ ' + fmtT(R.at) + ' ကနေ ဆက် render လုပ်နေသည်'); if (playing) frame(++loopId);
-    };
-    R.finish = finish; R.restart = () => { discard = true; finish(); };
-    btn.onclick = () => (R.paused ? finish() : pauseNow()); setBtns('run'); v.onended = finish; const done = new Promise(ok => { rec.onstop = ok; });
-    function frame(id) {
-      if (ended || R.paused || id !== loopId) return; const ot = ac.currentTime - t0;
+    const btn = $('#rsStopR'); btn.disabled = false;
+    const finish = () => { if (ended) return; ended = true; v.pause(); try { vs.stop(); ms && ms.stop(); } catch (e) { /* stopped */ } rec.stop(); };
+    btn.onclick = finish; v.onended = finish; const done = new Promise(ok => { rec.onstop = ok; });
+    function frame() {
+      if (ended) return; const ot = ac.currentTime - t0;
       while (pi + 1 < plan.length && ot >= plan[pi + 1].o) { const p = plan[++pi]; v.playbackRate = clamp((p.vb - p.va) / p.len, 0.5, 3); const sv = e2s(p.va); if (Math.abs(v.currentTime - sv) > 0.6) v.currentTime = sv; }
       if (!gapFix(v)) return finish(); // skips the deleted parts; ends when the last clip ends
       if (duck) duckAt(v.currentTime);
       if (og) { const gv = oVol * volAt(v.currentTime); if (Math.abs(og.gain.value - gv) > 0.001) og.gain.setTargetAtTime(gv, ac.currentTime, 0.02); }
       if (ot > total + (keep ? 0.02 : 0.3)) return finish();
       const cu = S.sub === '1' ? cues.find(x => ot >= x.a && ot < x.b) : null;
-      paint(g, W, H, v, { mirror: mirrorAt(Math.max(pi, 0)), text: cu ? cu.text : '', sel: false, t: Math.max(ot, 0) }); prog('Step 5 · Render', clamp(ot / total, 0, 1), fmtT(Math.max(ot, 0)) + ' / ' + fmtT(total) + ' · ကျန် ' + fmtT(Math.max(total - ot, 0))); requestAnimationFrame(() => frame(id));
+      paint(g, W, H, v, { mirror: mirrorAt(Math.max(pi, 0)), text: cu ? cu.text : '', sel: false, t: Math.max(ot, 0) }); prog('Step 5 · Render', clamp(ot / total, 0, 1), fmtT(Math.max(ot, 0)) + ' / ' + fmtT(total) + ' · ကျန် ' + fmtT(Math.max(total - ot, 0))); requestAnimationFrame(frame);
     }
     log('Render စတင်ပြီ — စာမျက်နှာကို မပိတ်ပါနဲ့'); rec.start(1000);
     t0 = ac.currentTime + 0.15 + intro; if (ST.mixed) vs.start(t0); ms && ms.start(t0 - intro); // narration waits for the thumbnail; music starts with it
@@ -2085,11 +2056,8 @@
       if (plan.length && Math.abs(v.currentTime - e2s(plan[0].va)) > 0.6) v.currentTime = e2s(plan[0].va);
       await new Promise(ok => { const hold = () => { if (ended || ac.currentTime >= t0) return ok(); if (intro) { drawCover(g, W, H); prog('Step 5 · Thumbnail ထည့်နေသည်', null, intro + 's'); } else paint(g, W, H, v, { mirror: mirrorAt(0), text: '', sel: false, t: 0 }); requestAnimationFrame(hold); }; hold(); });
     }
-    await new Promise(ok => { const w = () => (R.paused && !ended ? setTimeout(w, 100) : ok()); w(); });
-    if (!ended) { await v.play(); playing = true; frame(++loopId); }
-    await done; if (wake) wake.release(); try { ac.close(); } catch (e) { /* closed */ }
-    if (discard) { prog('Step 5 · အစကပြန်စမည်', 0, ''); log('↺ အစကနေ ပြန်စမယ်'); setTimeout(() => $('#rsRender').click(), 150); return; }
-    btn.disabled = true; prog('Step 5 · ဖိုင် ပြင်ဆင်နေသည်', null, 'ဗီဒီယိုကို ပေါင်းစည်းနေသည်');
+    if (!ended) { await v.play(); frame(); }
+    await done; if (wake) wake.release(); ac.close(); btn.disabled = true; prog('Step 5 · ဖိုင် ပြင်ဆင်နေသည်', null, 'ဗီဒီယိုကို ပေါင်းစည်းနေသည်');
     const type = rec.mimeType || mime || 'video/webm', ext = type.includes('mp4') ? 'mp4' : 'webm'; let vblob = new Blob(parts, { type: type.split(';')[0] });
     if (!vblob.size) throw new Error('Render ထွက်လာတဲ့ဖိုင် ဗလာဖြစ်နေသည် — ပြန်ကြိုးစားပါ');
     if (ext === 'mp4') { // Chrome's recorder writes a fragmented MP4 -> VN / CapCut read a wrong (very short) duration; rewrite it as a normal MP4
@@ -2103,9 +2071,7 @@
     if (!noV) dlBtn(lk, 'SRT ဒေါင်းလုဒ်', () => new Blob([rebuildSrt(ST.subs, { preserveIndex: true })], { type: 'text/plain;charset=utf-8' }), 'translated.srt');
     if (ST.cues.length) dlBtn(lk, 'SRT (ဗီဒီယိုအချိန်) ဒေါင်းလုဒ်', () => new Blob([x_toSrt(ST.cues)], { type: 'text/plain;charset=utf-8' }), 'subtitles-video-time.srt');
     mark(5); prog('Step 5 · Render ✓', 1, (vblob.size / 1048576).toFixed(1) + ' MB'); log('✓ Render ပြီး');
-  };
-  $('#rsRender').addEventListener('click', e => { if (rend && rend.paused) { e.stopImmediatePropagation(); rend.resume(); } }); // paused → Start render = Resume
-  run('#rsRender', async () => { try { await renderJob(); } finally { rend = null; setBtns('idle'); } });
+  });
 
   // ---- History hooks: save / reopen a project (used by history.js) ----
   window.RecapStudio = {
@@ -2170,5 +2136,4 @@
     'html[data-theme] main button#rsStopR:disabled{background:var(--tint2)!important;color:var(--mute)!important;border:1px solid var(--line)!important;box-shadow:none!important;opacity:1!important;cursor:not-allowed}' +
     'html[data-theme] main button#rsStopR:disabled *{color:var(--mute)!important}';
   document.head.appendChild(st);
-  const st2 = document.createElement('style'); st2.textContent = '.rs-lnk{color:var(--b1);text-decoration:underline;font-weight:700;cursor:pointer;white-space:nowrap}'; document.head.appendChild(st2);
 })();
