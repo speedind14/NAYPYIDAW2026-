@@ -828,6 +828,7 @@
   // {id,text}-style objects, or a plain numbered list — whatever the other AI happened to return.
   function parseImported(raw) {
     let t = String(raw).replace(/^\uFEFF/, '').trim().replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/, '').trim();
+    t = t.replace(/^\\\[/, '[').replace(/\\\]$/, ']'); // some chat apps copy the outer brackets as \[ ... \]
     // Enter / Tab inside a "string" (copy-paste line wrapping) is not valid JSON -> turn it into a space
     const joinWrapped = s => s.replace(/"(?:\\[\s\S]|[^"\\])*"/g, q => q.replace(/[ \t]*[\r\n]+[ \t]*/g, ' ').replace(/\t/g, ' '));
     const read = s => {
