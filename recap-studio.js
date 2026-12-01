@@ -847,7 +847,7 @@
       const idk = ['id', 'n', 'no', 'num', 'index'].find(k => arr.every(x => Number.isFinite(+x[k])));
       if (idk) arr = arr.slice().sort((x, y) => x[idk] - y[idk]);
     }
-    return arr.map(pick);
+    return arr.map(x => pick(x).replace(/\\+n/g, '\n')); // a "\n" that arrived double-escaped (\\n) is a line break, not text
   }
   run('#rsImport', async () => {
     if (!ST.subs.length) throw new Error('Transcription အရင်လုပ်ပါ (Step 2)');
