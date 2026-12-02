@@ -960,6 +960,13 @@
   $('#rsStop').addEventListener('click', () => { ttsAborted = true; log('ရပ်နေသည်...'); });
   new MutationObserver(() => { const dis = $('#rsVo').disabled; $('#rsStop').hidden = !dis; $('#rsGen').hidden = !dis; $('#rsVo').hidden = dis; }).observe($('#rsVo'), { attributes: true, attributeFilter: ['disabled'] });
   applyNara();
+  // bridge for the voice picker sheet at the end of this file: lets that sheet read / set the Nara choice (nothing above was changed)
+  window.__recapNara = {
+    get on() { return naraOn; }, get pick() { return naraPick; },
+    set(id) { if (!NARA_IDS.includes(id)) return false; naraPick = id; naraOn = true; applyNara(); naraSel.dispatchEvent(new Event('change', { bubbles: true })); return true; },
+    off() { naraOn = false; applyNara(); naraSel.dispatchEvent(new Event('change', { bubbles: true })); },
+    repaint() { return paintNara(); }
+  };
 
   // ---- Voice Over page extras (like the reference app): progress card, player card, Regenerate, Choose Final Voice ----
   const mm = n => String(n).replace(/\d/g, d => '၀၁၂၃၄၅၆၇၈၉'[d]);
@@ -1138,16 +1145,21 @@
   // Step 4: which voice reads ♂ and ♀ lines. Narrator = the voice chosen above. They always come from the SAME family
   // (Nara / Edge / Gemini) as the narrator, so speed + pitch behave the same for every voice.
   const roleFamily = () => $('#rsNara').value ? 'nara' : String(voiceSelect.value).startsWith('edge:') ? 'edge' : 'gemini';
+  // The ♂ / ♀ boxes list EVERY kind of voice (Edge, Gemini, Nara): each kind can be mixed freely. Option values: 'edge:…' / the Gemini id / 'nara:<id>'.
+  const roleList = () => VOICES.map(v => [String(v.id), v.name]).concat(window.NaraTTS ? NaraTTS.voices.map(([i, t]) => ['nara:' + i, t + ' · Nara']) : []);
   function fillRoleVoices() {
-    const fam = roleFamily(), list = fam === 'nara' ? (window.NaraTTS ? NaraTTS.voices : []) : VOICES.filter(v => String(v.id).startsWith('edge:') === (fam === 'edge')).map(v => [v.id, v.name]);
-    const DEF = { edge: ['edge:my-MM-ThihaNeural', 'edge:my-MM-NilarNeural'], gemini: ['Puck', 'Kore'], nara: ['ko-banyar', 'thazin'] }; // by voice name (Thiha ♂ / Nilar ♀, Puck ♂ / Kore ♀, Ko Banyar ♂ / Thazin ♀)
+    const fam = roleFamily(), list = roleList();
+    const DEF = { edge: ['edge:my-MM-ThihaNeural', 'edge:my-MM-NilarNeural'], gemini: ['Puck', 'Kore'], nara: ['nara:ko-banyar', 'nara:thazin'] }; // by voice name (Thiha ♂ / Nilar ♀, Puck ♂ / Kore ♀, Ko Banyar ♂ / Thazin ♀)
     [['#rsVoM', 0], ['#rsVoF', 1]].forEach(([id, k]) => {
-      const sel = $(id); if (sel.dataset.fam === fam) return; sel.dataset.fam = fam;
-      sel.innerHTML = list.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
-      const want = DEF[fam][k], def = list.some(x => x[0] === want) ? want : (list[Math.min(k, list.length - 1)] || [''])[0]; if (def) sel.value = def;
+      const sel = $(id);
+      if (sel.dataset.fam !== 'all' || !sel.options.length) { sel.dataset.fam = 'all'; sel.innerHTML = list.map(([v, t]) => `<option value="${v}">${t}</option>`).join(''); }
+      if (sel.dataset.touched === '1' && [...sel.options].some(o => o.value === sel.value)) return; // chosen by hand: keep it
+      const want = DEF[fam][k], def = [...sel.options].some(o => o.value === want) ? want : (sel.options[Math.min(k, sel.options.length - 1)] || {}).value; // not chosen yet: follows the narrator's kind
+      if (def !== undefined) sel.value = def;
     });
-    $('#rsRolesNote').textContent = 'Narrator = အပေါ်မှာ ရွေးထားတဲ့ အသံ (' + (fam === 'nara' ? 'Nara' : fam === 'edge' ? 'Edge' : 'Gemini') + ')။ ♂ / ♀ အသံကို အဲဒီအမျိုးအစားထဲကပဲ ရွေးလို့ရပါတယ်။';
+    $('#rsRolesNote').textContent = 'Narrator = အပေါ်မှာ ရွေးထားတဲ့ အသံ။ ♂ / ♀ အသံကို Edge၊ Gemini၊ Nara ထဲက ကြိုက်တာ ရောရွေးလို့ရပါတယ်။';
   }
+  ['#rsVoM', '#rsVoF'].forEach(id => $(id).addEventListener('change', () => { $(id).dataset.touched = '1'; })); // nothing else fires 'change' on these two boxes: it is always a hand pick
   const rolesUI = () => { $('#rsRolesBox').hidden = !$('#rsRolesOn').checked; fillRoleVoices(); roleStat(); };
   $('#rsRolesOn').addEventListener('change', rolesUI);
   voiceSelect.addEventListener('change', () => setTimeout(fillRoleVoices, 0)); $('#rsNara').addEventListener('change', () => setTimeout(fillRoleVoices, 0));
@@ -1158,11 +1170,16 @@
     await layoutJob;
     const subs = ST.subs, total = subs.length;
     if (!total || subs.every(s => !(s.translatedText || '').trim())) return log('⚠ ဘာသာပြန်အရင်လုပ်ပါ (Step 3)');
-    readTtsSettings(); const nara = $('#rsNara').value, voice = voiceSelect.value, edge = !nara && String(voice).startsWith('edge:');
-    if (nara) { if (!window.NaraTTS) return log('⚠ nara.js မတွေ့ပါ'); } // free in-browser voice: no key / worker needed
-    else if (edge) { if (!/^https?:\/\//.test(safeLsGet(LS_EDGE_URL) || '')) return log('⚠ Edge Worker URL ထည့်ပါ (အပေါ်ကနေရာမှာ)'); } else if (!getKeys().length) return log('⚠ Gemini key မရှိပါ');
-    fillRoleVoices(); const rolesOn = $('#rsRolesOn').checked && subs.some(x => x.role === 'm' || x.role === 'f'), rv = { n: nara || voice, m: $('#rsVoM').value, f: $('#rsVoF').value };
+    readTtsSettings(); const nara = $('#rsNara').value, voice = voiceSelect.value;
+    fillRoleVoices(); const rolesOn = $('#rsRolesOn').checked && subs.some(x => x.role === 'm' || x.role === 'f'), rv = { n: nara ? 'nara:' + nara : voice, m: $('#rsVoM').value, f: $('#rsVoF').value };
     if (rolesOn && (!rv.m || !rv.f)) return log('⚠ ယောက်ျား / မိန်းမ အသံ ရွေးပါ (Step 4)');
+    // every line may use a different KIND of voice (Edge / Gemini / Nara): find out which kinds are really needed and check only those
+    const famOf = v => /^nara:/.test(v) ? 'nara' : String(v).startsWith('edge:') ? 'edge' : 'gemini';
+    const fams = new Set([famOf(rv.n)]); if (rolesOn) { fams.add(famOf(rv.m)); fams.add(famOf(rv.f)); }
+    if (fams.has('nara') && !window.NaraTTS) return log('⚠ nara.js မတွေ့ပါ'); // free in-browser voice: no key / worker needed
+    if (fams.has('edge') && !/^https?:\/\//.test(safeLsGet(LS_EDGE_URL) || '')) return log('⚠ Edge Worker URL ထည့်ပါ (အပေါ်ကနေရာမှာ)');
+    if (fams.has('gemini') && !getKeys().length) return log('⚠ Gemini key မရှိပါ');
+    const edge = fams.size === 1 && fams.has('edge'), allNara = fams.size === 1 && fams.has('nara'), anyNara = fams.has('nara'); // Edge speed / pitch only when EVERY voice is Edge, otherwise one speed for all (like Gemini)
     ttsAborted = false; const speed = +speedSlider.value || 1, pause = +$('[data-k="pause"]').value;
     const natural = $('[data-k="natural"]').value === '1', warm = $('[data-k="warm"]').value === '1', pitch = +$('[data-k="vpitch"]').value || 0;
     // Edge voices: speed + pitch go to Microsoft's own prosody (keeps the voice natural, no chipmunk effect).
@@ -1191,38 +1208,39 @@
     };
     const clips = new Array(groups.length).fill(null); let next = 0, done = 0, tNara = Date.now();
     // Nara keeps ONE voice in memory: read all lines of one voice first, then switch (at most 3 switches)
-    const order = groups.map((_, i) => i); if (nara && rolesOn) order.sort((a, b) => 'nmf'.indexOf(groups[a].role) - 'nmf'.indexOf(groups[b].role) || a - b);
+    const order = groups.map((_, i) => i); if (anyNara && rolesOn) order.sort((a, b) => String(rv[groups[a].role] || rv.n).localeCompare(String(rv[groups[b].role] || rv.n)) || a - b);
     let naraCur = null; const ensureNara = async v => { if (naraCur === v) return; await NaraTTS.prepare(v, setNaraBusy); naraCur = v; };
+    let naraChain = Promise.resolve(); const naraRun = (v, text) => { const job = naraChain.then(async () => { await ensureNara(v); return NaraTTS.synth(text); }); naraChain = job.catch(() => {}); return job; }; // Nara: one voice in memory, one clip at a time (other kinds keep running in parallel)
     const tag = r => r === 'm' ? ' · ♂' : r === 'f' ? ' · ♀' : '';
     async function worker() {
       for (;;) {
         const k = next++; if (k >= order.length || ttsAborted) return; const i = order[k];
         genSet('Generating', done, groups.length, 'Speaking line ' + (i + 1) + tag(groups[i].role));
         try {
-          const gv = rv[groups[i].role] || rv.n; if (nara) await ensureNara(gv);
-          const { pcmBuffer, sampleRate } = await (nara ? NaraTTS.synth(gText(groups[i])) : synthesizeChunk(gText(groups[i]), gv));
+          const gv = rv[groups[i].role] || rv.n, isNara = /^nara:/.test(gv);
+          const { pcmBuffer, sampleRate } = await (isNara ? naraRun(gv.slice(5), gText(groups[i])) : synthesizeChunk(gText(groups[i]), gv));
           const i16 = new Int16Array(pcmBuffer, 0, pcmBuffer.byteLength >> 1), f = new Float32Array(i16.length);
           for (let k = 0; k < i16.length; k++) f[k] = i16[k] / 32768; clips[i] = natural ? prepClip(f, sampleRate) : { f, sr: sampleRate };
         } catch (e) { log(`အပိုင်း ${i + 1} အသံ မထွက်: ${e.message}`); }
         done++; prog('Step 4 · အသံထုတ်နေသည်', done / groups.length, done + ' / ' + groups.length + ' အပိုင်း');
-        genSet('Generating', done, groups.length, done < groups.length ? 'Speaking line ' + (done + 1) + (nara ? ' · ကျန်ခန့် ' + Math.max(1, Math.round((Date.now() - tNara) / done * (groups.length - done) / 60000)) + ' မိနစ်' : '') : 'Mixing...');
-        if (nara && (done === 1 || done % 5 === 0) && done < groups.length) { const left = (Date.now() - tNara) / done * (groups.length - done) / 60000; log('Nara: ' + done + '/' + groups.length + ' · ကျန်ခန့် ' + (left < 1 ? '<1' : Math.round(left)) + ' မိနစ်'); }
+        genSet('Generating', done, groups.length, done < groups.length ? 'Speaking line ' + (done + 1) + (allNara ? ' · ကျန်ခန့် ' + Math.max(1, Math.round((Date.now() - tNara) / done * (groups.length - done) / 60000)) + ' မိနစ်' : '') : 'Mixing...');
+        if (allNara && (done === 1 || done % 5 === 0) && done < groups.length) { const left = (Date.now() - tNara) / done * (groups.length - done) / 60000; log('Nara: ' + done + '/' + groups.length + ' · ကျန်ခန့် ' + (left < 1 ? '<1' : Math.round(left)) + ' မိနစ်'); }
       }
     }
-    genSet('Preparing', 0, groups.length, nara ? 'Nara voice ပြင်ဆင်နေသည်...' : '');
+    genSet('Preparing', 0, groups.length, anyNara ? 'Nara voice ပြင်ဆင်နေသည်...' : '');
     if (nara && !rolesOn) { await ensureNara(nara); setNaraSt(await naraStatus()); tNara = Date.now(); }
     prog('Step 4 · အသံထုတ်နေသည်', 0, '0 / ' + groups.length + ' အပိုင်း');
     genSet('Generating', 0, groups.length, 'Speaking line 1');
     if (rolesOn) { const c = { n: 0, m: 0, f: 0 }; groups.forEach(g => { c[g.role]++; }); log('ယောက်ျား/မိန်းမ အသံခွဲ — အပိုင်း: Narrator ' + c.n + ' · ♂ ' + c.m + ' · ♀ ' + c.f); }
     log('အသံထုတ်နေသည်... (' + (nara ? 'Nara · ' + $('#rsNara').selectedOptions[0].text : voiceSelect.selectedOptions[0].text) + ') · ' + groups.length + ' အပိုင်း' + (natural ? ' (ဆက်ဖတ်)' : ''));
-    await Promise.all(Array.from({ length: Math.min(nara ? 1 : TTS_WORKERS, groups.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(allNara ? 1 : TTS_WORKERS, groups.length) }, worker));
     if (typeof setEdgeProsody === 'function') setEdgeProsody(0, 0);
     if (ttsAborted) return log('ရပ်လိုက်သည်');
     const build = { groups: groups.map(g => ({ items: g.items.map(x => ({ t: x.t, tm: x.tm, n: x.n })) })), clips, rate, pause, warm, srt: new Blob([rebuildSrt(subs, { preserveIndex: true })], { type: 'text/plain;charset=utf-8'}) };
     const res = await assembleVoice(build); applyVoice(res, build);
     const made = clips.filter(Boolean).length;
     mark(4); log(`✓ Voice over ပြီး (${made}/${groups.length} အပိုင်း) · ${Math.round(res.length)}s`);
-    voDone((nara ? $('#rsNara').selectedOptions[0].text : (voiceSelect.selectedOptions[0] || {}).text || 'Voice') + (rolesOn ? ' + ကျား/မ' : ''), (nara ? 'Nara' : edge ? 'Edge' : 'Gemini') + ' · ' + speed.toFixed(1) + 'x', res, build);
+    voDone((nara ? $('#rsNara').selectedOptions[0].text : (voiceSelect.selectedOptions[0] || {}).text || 'Voice') + (rolesOn ? ' + ကျား/မ' : ''), [...fams].map(f => f === 'nara' ? 'Nara' : f === 'edge' ? 'Edge' : 'Gemini').join(' + ') + ' · ' + speed.toFixed(1) + 'x', res, build);
     keepUI();
   });
 
@@ -2520,4 +2538,568 @@
     'html[data-theme] main button#rsStopR:disabled{background:var(--tint2)!important;color:var(--mute)!important;border:1px solid var(--line)!important;box-shadow:none!important;opacity:1!important;cursor:not-allowed}' +
     'html[data-theme] main button#rsStopR:disabled *{color:var(--mute)!important}';
   document.head.appendChild(st);
+})();
+
+// ---- Gemini voices: Burmese names, split into ♂ ယောက်ျား / ♀ မိန်းမ (added at the end; nothing above this line was changed) ----
+// Relabels the Gemini voices that are already in the Voice list, adds the missing ones, and puts them in two groups.
+// Voice ids (the values sent to Gemini) are NOT changed, only the names shown. Guarded: if VOICES / voiceSelect have a different shape,
+// this block does nothing and cannot break the app.
+(function () {
+  // [id, 'm' | 'f', Burmese name, Burmese style]
+  const G = [
+    ['Puck', 'm', 'ပတ်ခ်', 'သွက်လက်ရွှင်လန်း'], ['Charon', 'm', 'ချာရွန်', 'သတင်းဖတ်သံ'], ['Fenrir', 'm', 'ဖန်ရီးရ်', 'စိတ်လှုပ်ရှားသံ'], ['Orus', 'm', 'အိုးရပ်စ်', 'ခိုင်မာပြတ်သား'],
+    ['Enceladus', 'm', 'အင်ဆလေဒတ်စ်', 'လေသံပါ'], ['Iapetus', 'm', 'အိုင်အပီတပ်စ်', 'ကြည်လင်'], ['Umbriel', 'm', 'အမ်ဘရီအယ်လ်', 'ပေါ့ပါးသက်သာ'], ['Algieba', 'm', 'အယ်လ်ဂျီဘာ', 'ချောမွေ့နက်ရှိုင်း'],
+    ['Algenib', 'm', 'အယ်လ်ဂျီနစ်', 'ကြမ်းသံပါ'], ['Rasalgethi', 'm', 'ရာဆယ်လ်ဂျီသီ', 'သတင်းအချက်အလက်ပြ'], ['Alnilam', 'm', 'အယ်လ်နီလမ်', 'ခိုင်မာပြတ်သား'], ['Schedar', 'm', 'ရှီဒါ', 'တည်ငြိမ်'],
+    ['Achird', 'm', 'အေချဒ်', 'ဖော်ရွေ'], ['Zubenelgenubi', 'm', 'ဇူဘီနယ်ဂျီနူဘီ', 'ပေါ့ပေါ့ပါးပါး'], ['Sadachbia', 'm', 'ဆာဒက်ချ်ဘီယာ', 'သက်ဝင်လှုပ်ရှား'], ['Sadaltager', 'm', 'ဆာဒယ်လ်တေဂျာ', 'ဗဟုသုတရှိသံ'],
+    ['Zephyr', 'f', 'ဇက်ဖာ', 'တောက်ပလင်း'], ['Kore', 'f', 'ကိုရီ', 'ခိုင်မာပြတ်သား'], ['Leda', 'f', 'လီဒါ', 'ငယ်ရွယ်သံ'], ['Aoede', 'f', 'အိုအီဒီ', 'လေပြေသလို နွေးထွေး'],
+    ['Callirrhoe', 'f', 'ကယ်လီရိုအီ', 'ပေါ့ပါးသက်သာ'], ['Autonoe', 'f', 'အော်တိုနိုအီ', 'တောက်ပလင်း'], ['Despina', 'f', 'ဒက်စ်ပီးနာ', 'ချောမွေ့'], ['Erinome', 'f', 'အယ်ရီနိုမီ', 'ကြည်လင်'],
+    ['Laomedeia', 'f', 'လာအိုမီဒီယာ', 'သွက်လက်ရွှင်လန်း'], ['Achernar', 'f', 'အေချာနာ', 'နူးညံ့'], ['Gacrux', 'f', 'ဂါခရက်စ်', 'ရင့်ကျက်'], ['Pulcherrima', 'f', 'ပါလ်ချယ်ရီမာ', 'ရှေ့တိုးပြတ်သား'],
+    ['Vindemiatrix', 'f', 'ဗင်ဒီမီယက်ထရစ်', 'ယဉ်ကျေးသိမ်မွေ့'], ['Sulafat', 'f', 'စူလာဖတ်', 'နွေးထွေး']
+  ];
+  const label = g => (g[1] === 'm' ? '♂ ' : '♀ ') + g[2] + ' (' + g[0] + ') · ' + g[3];
+  const addVoices = () => {
+    try {
+      if (typeof VOICES === 'undefined' || !Array.isArray(VOICES) || typeof voiceSelect === 'undefined' || !voiceSelect) return;
+      const keep = voiceSelect.value;
+      // 1) shared voice list (used by the ♂ / ♀ role dropdowns): rename the Gemini voices that exist, add the missing ones
+      G.forEach(g => { const v = VOICES.find(x => String(x.id) === g[0]); if (v) v.name = label(g); else VOICES.push({ id: g[0], name: label(g), detail: (g[1] === 'm' ? 'ယောက်ျား' : 'မိန်းမ') + ' အသံ — Gemini · ' + g[3] }); });
+      // 2) the Voice dropdown: relabel / add, then put the Gemini voices into two groups (Edge voices stay where they are)
+      const grp = voiceSelect._gemGroups || (voiceSelect._gemGroups = { m: Object.assign(document.createElement('optgroup'), { label: '♂ ယောက်ျား အသံများ (Gemini)' }), f: Object.assign(document.createElement('optgroup'), { label: '♀ မိန်းမ အသံများ (Gemini)' }) });
+      grp.m.textContent = ''; grp.f.textContent = ''; // drop options left over from an earlier run (the select may have been rebuilt since)
+      G.forEach(g => {
+        let o = [...voiceSelect.querySelectorAll('option')].find(x => x.value === g[0]);
+        if (!o) { o = document.createElement('option'); o.value = g[0]; }
+        o.textContent = label(g); grp[g[1]].appendChild(o);
+      });
+      if (grp.m.parentNode !== voiceSelect) voiceSelect.appendChild(grp.m);
+      if (grp.f.parentNode !== voiceSelect) voiceSelect.appendChild(grp.f);
+      if (keep && [...voiceSelect.options].some(o => o.value === keep)) voiceSelect.value = keep;
+    } catch (e) { /* leave the app untouched */ }
+  };
+  addVoices(); window.addEventListener('load', addVoices);
+})();
+
+// ---- Voice picker sheet (like the reference app's "Select voice"): filter chips, search, ▶ sample per voice, Speed / Pitch / Pause / Keep original ----
+// Added at the end; nothing above this line was changed. It adds a card above the Step 4 voice settings that opens a bottom sheet,
+// and hides the old plain "Voice" dropdown there (only hidden, not removed). Everything chosen in the sheet is written back to the SAME
+// controls the app already uses (voiceSelect, speedSlider, Pitch, Pause, Keep original), only when "ရွေးမယ်" is pressed.
+// Guarded: if something it needs is missing, it does nothing and cannot break the app.
+(function () {
+  const SAMPLE = 'မင်္ဂလာပါ။ ဒီအသံနဲ့ ဇာတ်လမ်းအကျဉ်းကို ပြောပြပါမယ်။';
+  const EDGE_MM = { thiha: ['သီဟ (Thiha)', 'm'], nilar: ['နီလာ (Nilar)', 'f'] };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const fire = el => { el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+  // Nara voices inside this sheet: ♂ / ♀ as the app itself notes them (Ko Banyar ♂, Thazin ♀). Shoon / Htet Myat: not stated anywhere -> left empty (shown under "အားလုံး" only).
+  const NARA_G = { 'ko-banyar': 'm', 'thazin': 'f' };
+  const NB = () => window.__recapNara || null, NTT = () => window.NaraTTS || null;
+  let inited = false;
+
+  function init() {
+    try {
+      if (inited) return;
+      const set = document.getElementById('rsVoSet');
+      if (!set || !set.children.length || typeof voiceSelect === 'undefined' || !voiceSelect) return;
+      inited = true;
+
+      const css = document.createElement('style');
+      css.textContent = `
+.vp-card{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;margin:0 0 10px;border-radius:16px;background:var(--tint,#fff4ee);border:1px solid var(--line,#e8d9cf);color:var(--ink,#222);text-align:left;cursor:pointer;font:inherit}
+.vp-ic{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--grad,linear-gradient(135deg,#e5322d,#ff7a2f));color:#fff}
+.vp-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.vp-tx b{font-size:15px;line-height:1.35}.vp-tx small{color:var(--mute,#888);font-size:12px}
+#vpSheet{position:fixed;inset:0;z-index:2147483200;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}#vpSheet[hidden]{display:none}
+.vp-box{width:100%;max-width:520px;max-height:92vh;overflow:auto;background:var(--card,#fff);color:var(--ink,#222);border-radius:22px 22px 0 0;padding:16px 14px 14px;box-sizing:border-box;box-shadow:0 -10px 40px rgba(0,0,0,.35)}
+.vp-h{display:flex;align-items:baseline;justify-content:space-between;margin:0 2px 10px}.vp-h b{font-size:17px}.vp-h small{color:var(--mute,#888);font-size:12px}
+.vp-fb{display:flex;align-items:center;gap:8px;margin-bottom:8px}.vp-chip{padding:7px 14px;border-radius:999px;border:1px solid var(--line,#ddd);background:var(--tint,#f6f2ee);color:var(--ink,#222);font-size:13px;font-weight:700;cursor:pointer}
+.vp-chip.on{background:var(--grad,linear-gradient(135deg,#e5322d,#ff7a2f));color:#fff;border-color:transparent}.vp-srch{margin-left:auto;width:38px;height:34px;display:grid;place-items:center;border-radius:12px;border:1px solid var(--line,#ddd);background:var(--tint,#f6f2ee);color:var(--ink,#222);cursor:pointer}
+#vpQ{width:100%;box-sizing:border-box;margin:0 0 8px;padding:10px 12px;border-radius:12px;border:1px solid var(--line,#ddd);background:var(--tint,#f6f2ee);color:var(--ink,#222);font:inherit}
+.vp-list{max-height:34vh;overflow:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:12px;-webkit-overflow-scrolling:touch}
+.vp-row{display:flex;align-items:center;gap:10px;padding:10px;border-radius:14px;border:1px solid var(--line,#e5ddd6);background:var(--tint,#faf6f2);cursor:pointer}.vp-row.on{border-color:#e5322d;background:rgba(229,50,45,.12)}
+.vp-rad{flex:none;width:20px;height:20px;border-radius:50%;border:2px solid var(--mute,#999);display:grid;place-items:center;box-sizing:border-box}.vp-row.on .vp-rad{border-color:#e5322d;background:#e5322d;color:#fff;font-size:10px}
+.vp-in{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.vp-in b{font-size:15px;line-height:1.35}.vp-in small{color:var(--mute,#888);font-size:12px;line-height:1.35}.vp-in .vp-t{display:inline-block;margin-right:6px;padding:1px 7px;border-radius:999px;background:rgba(127,127,127,.18);font-size:11px;font-weight:700}
+.vp-in .vp-t.n{background:rgba(89,212,106,.2);color:#2a9d4b}
+.vp-pl{flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line,#ddd);background:var(--card,#fff);color:var(--ink,#222);cursor:pointer}.vp-pl:disabled{opacity:.5}
+.vp-ctl{display:flex;align-items:center;gap:8px;margin:8px 0}.vp-ctl>span{flex:none;width:50px;font-size:13px;color:var(--mute,#888)}.vp-ctl input[type=range]{flex:1;min-width:0}.vp-ctl b{flex:none;min-width:58px;text-align:right;font-size:13px;color:#e5322d}
+.vp-st{flex:none;width:30px;height:30px;border-radius:50%;border:1px solid var(--line,#ddd);background:var(--tint,#f6f2ee);color:var(--ink,#222);font-size:16px;line-height:1;cursor:pointer}
+.vp-tg{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 2px 2px;font-size:14px;font-weight:700}.vp-hint{margin:2px 2px 8px;color:var(--mute,#888);font-size:12px;line-height:1.5}
+.vp-msg{min-height:16px;margin:4px 2px;color:var(--mute,#888);font-size:12px;line-height:1.5}
+.vp-btns{display:flex;gap:10px;margin-top:8px}.vp-btns button{flex:1;padding:13px;border-radius:14px;border:1px solid var(--line,#ddd);background:var(--tint,#f6f2ee);color:var(--ink,#222);font:inherit;font-weight:800;cursor:pointer}.vp-btns .pri{background:var(--grad,linear-gradient(135deg,#e5322d,#ff7a2f));color:#fff;border-color:transparent}`;
+      document.head.appendChild(css);
+
+      // ---- helpers that read / write the app's own controls ----
+      const pitchEl = () => document.querySelector('#recapView input[data-k="vpitch"]');
+      const pauseEl = () => document.querySelector('#recapView select[data-k="pause"]');
+      const keepEl = () => document.getElementById('rsKeepOn');
+      const spd = () => (typeof speedSlider !== 'undefined' && speedSlider) ? speedSlider : null;
+      const edgeRate = s => clamp(Math.round((s - 1) * 100), -50, 100);
+      function voices() { // everything in the Voice dropdown: Thiha / Nilar (Edge) + Gemini, then the Nara voices (free, in the phone)
+        const base = [...voiceSelect.options].map(o => {
+          const id = o.value, txt = o.textContent.trim(); let g = '', name = txt, style = '', tag = 'Gemini', native = false;
+          if (/^edge:/.test(id)) {
+            const k = /thiha/i.test(id) ? 'thiha' : /nilar/i.test(id) ? 'nilar' : ''; tag = 'Edge'; native = true;
+            if (k) { name = EDGE_MM[k][0]; g = EDGE_MM[k][1]; } else name = txt.replace(/\s*·\s*Edge TTS\s*$/i, '');
+          } else {
+            const m = txt.match(/^([♂♀])\s*/);
+            if (m) { g = m[1] === '♂' ? 'm' : 'f'; const p = txt.slice(m[0].length).split(' · '); name = p[0]; style = p.slice(1).join(' · '); }
+          }
+          return { id, name, style, g, tag, native };
+        });
+        const T = NTT(); if (!T || !NB()) return base;
+        return base.concat(T.voices.map(([nid, nname]) => ({ id: 'nara:' + nid, name: nname, style: 'ဖုန်းထဲမှာ run (အခမဲ့)', g: NARA_G[nid] || '', tag: 'Nara', native: false })));
+      }
+      const gName = g => g === 'm' ? 'ယောက်ျား' : g === 'f' ? 'မိန်းမ' : '';
+      const curId = () => (NB() && NB().on && NB().pick) ? 'nara:' + NB().pick : voiceSelect.value; // the voice that is really in use now (Nara or not)
+      const rolesEl = () => document.getElementById('rsRolesOn');
+
+      // ---- the card in Step 4 ----
+      const card = document.createElement('button'); card.type = 'button'; card.id = 'vpCard'; card.className = 'vp-card';
+      card.innerHTML = '<span class="vp-ic"><i class="fa-solid fa-microphone"></i></span><span class="vp-tx"><b id="vpName"></b><small id="vpSub"></small></span><i class="fa-solid fa-chevron-down"></i>';
+      set.parentNode.insertBefore(card, set);
+      const oldLab = [...set.children].find(l => l.tagName === 'LABEL' && /^Voice \(/.test(l.textContent.trim()));
+      if (oldLab) oldLab.style.display = 'none'; // the card replaces the plain dropdown (hidden only)
+      function paintCard() {
+        const cur = voices().find(v => v.id === curId()), s = spd(), p = pitchEl();
+        document.getElementById('vpName').textContent = cur ? cur.name : 'အသံ ရွေးပါ';
+        const subEl = document.getElementById('vpSub'), subTxt = [cur && gName(cur.g), cur && cur.tag, 'Speed ' + ((s && +s.value) || 1).toFixed(1) + 'x', cur && cur.id.startsWith('edge:') && p ? 'Pitch ' + (+p.value >= 0 ? '+' : '') + p.value + 'Hz' : ''].filter(Boolean).join(' · ');
+        subEl.textContent = subTxt;
+        if (cur && /^nara:/.test(cur.id) && NTT()) { const cid = cur.id; NTT().isCached(cid.slice(5)).then(ok => { if (curId() === cid) subEl.textContent = subTxt + ' · ' + (ok ? 'Offline' : 'မဒေါင်းရသေးပါ'); }).catch(() => { /* status is optional */ }); }
+      }
+      ['input', 'change'].forEach(ev => { voiceSelect.addEventListener(ev, paintCard); const s = spd(), p = pitchEl(); if (s) s.addEventListener(ev, paintCard); if (p) p.addEventListener(ev, paintCard); });
+      paintCard();
+      { const nm = document.getElementById('nvName'); if (nm) new MutationObserver(paintCard).observe(nm, { childList: true, characterData: true, subtree: true }); } // Nara tab changed the voice name -> repaint this card too
+
+      // ---- the sheet ----
+      const sheet = document.createElement('div'); sheet.id = 'vpSheet'; sheet.hidden = true;
+      sheet.innerHTML = `<div class="vp-box">
+        <div class="vp-h"><b>အသံ ရွေးပါ</b><small id="vpCnt"></small></div>
+        <div class="vp-fb"><span class="vp-chip on" data-f="all" role="button" tabindex="0">အားလုံး</span><span class="vp-chip" data-f="m" role="button" tabindex="0">ယောက်ျား</span><span class="vp-chip" data-f="f" role="button" tabindex="0">မိန်းမ</span><span class="vp-srch" id="vpSrch" role="button" tabindex="0" aria-label="ရှာမယ်"><i class="fa-solid fa-magnifying-glass"></i></span></div>
+        <input id="vpQ" type="text" placeholder="အသံနာမည် ရှာပါ..." hidden>
+        <div class="vp-list" id="vpList"></div>
+        <div class="vp-ctl"><span>Speed</span><button type="button" class="vp-st" data-d="-1" data-k="sp" aria-label="Speed လျှော့">−</button><input id="vpSp" type="range"><button type="button" class="vp-st" data-d="1" data-k="sp" aria-label="Speed တိုး">+</button><b id="vpSpV"></b></div>
+        <div class="vp-ctl"><span>Pitch</span><button type="button" class="vp-st" data-d="-1" data-k="pi" aria-label="Pitch လျှော့">−</button><input id="vpPi" type="range"><button type="button" class="vp-st" data-d="1" data-k="pi" aria-label="Pitch တိုး">+</button><b id="vpPiV"></b></div>
+        <p class="vp-hint">Pitch က Thiha / Nilar (Edge) အသံမှာပဲ သက်ရောက်ပါတယ်။ Gemini နဲ့ Nara အသံတွေမှာ Speed ပဲ ညှိလို့ရပါတယ်။</p>
+        <p class="vp-hint">Nara (အခမဲ့) က ဖုန်းထဲမှာ run တာမို့ ဖုန်းနွေးလာနိုင်ပါတယ်။ Voice တစ်ခု ~181 MB တစ်ခါပဲ ဒေါင်းရပြီး ဖုန်းထဲ သိမ်းထားမယ်။ အင်္ဂလိပ်စာလုံးတွေ အသံမထွက်ပါ။</p>
+        <div class="vp-tg"><span>စာကြောင်းကြား နားမယ်</span><label class="rs-sw"><input type="checkbox" id="vpPause" aria-label="စာကြောင်းကြား နားမယ်"><i></i></label></div>
+        <div class="vp-tg"><span>မူရင်း video အရှည်အတိုင်း ထုတ်မယ်</span><label class="rs-sw"><input type="checkbox" id="vpKeep" aria-label="မူရင်း video အရှည်အတိုင်း ထုတ်မယ်"><i></i></label></div>
+        <p class="vp-hint">စကားမပြောတဲ့ အပိုင်းတွေကို မူရင်း video အတိုင်း ထားမယ်။</p>
+        <div class="vp-tg"><span>ယောက်ျား / မိန်းမ အသံ ခွဲမယ်</span><label class="rs-sw"><input type="checkbox" id="vpRoles" aria-label="ယောက်ျား မိန်းမ အသံ ခွဲမယ်"><i></i></label></div>
+        <p class="vp-hint">Step 3 မှာ စာကြောင်းတွေကို ကျား/မ ခွဲထားမှ အလုပ်လုပ်မယ်။ ♂ / ♀ အသံကို Step 4 ထဲက box နှစ်ခုမှာ ရွေးပါ (Edge၊ Gemini၊ Nara ရောရွေးလို့ရတယ်)။</p>
+        <p class="vp-msg" id="vpMsg"></p>
+        <div class="vp-btns"><button type="button" id="vpClose">ပိတ်မယ်</button><button type="button" id="vpSelect" class="pri">ရွေးမယ်</button></div></div>`;
+      document.body.appendChild(sheet);
+      const q = s => sheet.querySelector(s), msg = t => { q('#vpMsg').textContent = t || ''; };
+      let sel = '', filter = 'all', pvBusy = false, pvPlay = null; const st = { speed: 1, pitch: 0, pause: true, keep: false, roles: false }, naraCached = {}, naraDl = {};
+
+      function paintCtl() {
+        const sp = q('#vpSp'), pi = q('#vpPi'); q('#vpSpV').textContent = st.speed.toFixed(1) + 'x'; q('#vpPiV').textContent = (st.pitch >= 0 ? '+' : '') + st.pitch + 'Hz';
+        sp.value = st.speed; pi.value = st.pitch;
+      }
+      function paintList() {
+        const text = q('#vpQ').value.trim().toLowerCase(), all = voices(), list = all.filter(v => (filter === 'all' || v.g === filter) && (!text || (v.name + ' ' + v.style).toLowerCase().includes(text)));
+        q('#vpCnt').textContent = list.length + ' အသံ';
+        const keepTop = q('#vpList').scrollTop;
+        q('#vpList').innerHTML = '';
+        list.forEach(v => {
+          const row = document.createElement('div'); row.className = 'vp-row' + (v.id === sel ? ' on' : ''); row.dataset.v = v.id; row.tabIndex = 0;
+          row.innerHTML = '<span class="vp-rad">' + (v.id === sel ? '<i class="fa-solid fa-check"></i>' : '') + '</span><div class="vp-in"><b></b><small></small></div><button type="button" class="vp-pl" aria-label="နမူနာ နားထောင်မယ်"><i class="fa-solid fa-play"></i></button>';
+          row.querySelector('b').textContent = v.name;
+          const sm = row.querySelector('small'); if (gName(v.g)) { const t = document.createElement('span'); t.className = 'vp-t'; t.textContent = gName(v.g); sm.appendChild(t); }
+          if (v.native) { const t = document.createElement('span'); t.className = 'vp-t n'; t.textContent = 'Native · ' + v.tag; sm.appendChild(t); } else { const t = document.createElement('span'); t.className = 'vp-t'; t.textContent = v.tag; sm.appendChild(t); }
+          if (v.style) sm.appendChild(document.createTextNode(v.style));
+          if (/^nara:/.test(v.id)) { // Nara: Download / Play + Delete, like the old "Select Nara voice" sheet
+            const nid = v.id.slice(5), pl = row.querySelector('.vp-pl'), dl = naraDl[nid], T = NTT();
+            const t2 = document.createElement('span'); t2.className = 'vp-t' + (naraCached[nid] ? ' n' : ''); t2.textContent = naraCached[nid] ? 'Offline' : (T ? T.sizeMB : 181) + ' MB'; sm.insertBefore(t2, sm.firstChild);
+            if (dl !== undefined) { const pc = document.createElement('span'); pc.className = 'vp-t dlp'; pc.textContent = dl + '%'; pl.replaceWith(pc); }
+            else if (naraCached[nid] === false) { pl.dataset.a = 'dl'; pl.setAttribute('aria-label', 'ဒေါင်းမယ်'); pl.innerHTML = '<i class="fa-solid fa-download"></i>'; }
+            else if (naraCached[nid] === true) { const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'vp-pl'; rm.dataset.a = 'rm'; rm.setAttribute('aria-label', 'ဖျက်မယ်'); rm.innerHTML = '<i class="fa-solid fa-trash"></i>'; row.appendChild(rm); }
+          }
+          q('#vpList').appendChild(row);
+        });
+        if (!list.length) q('#vpList').innerHTML = '<p class="vp-hint">ရှာလို့မတွေ့ပါ</p>';
+        q('#vpList').scrollTop = keepTop;
+      }
+      function openSheet() {
+        const s = spd(), p = pitchEl(), pa = pauseEl(), k = keepEl();
+        sel = curId(); filter = 'all'; q('#vpQ').value = ''; q('#vpQ').hidden = true; msg('');
+        sheet.querySelectorAll('.vp-chip').forEach(c => c.classList.toggle('on', c.dataset.f === 'all'));
+        const sp = q('#vpSp'); if (s) { sp.min = s.min || 0.5; sp.max = s.max || 2; sp.step = s.step || 0.05; } else { sp.min = 0.5; sp.max = 2; sp.step = 0.05; }
+        const pi = q('#vpPi'); if (p) { pi.min = p.min; pi.max = p.max; pi.step = p.step || 1; } else { pi.min = -30; pi.max = 30; pi.step = 1; }
+        st.speed = s ? (+s.value || 1) : 1; st.pitch = p ? (+p.value || 0) : 0; st.pause = pa ? +pa.value > 0.05 : true; st.keep = k ? !!k.checked : false; const ro = rolesEl(); st.roles = ro ? !!ro.checked : false;
+        q('#vpPause').checked = st.pause; q('#vpKeep').checked = st.keep; q('#vpRoles').checked = st.roles; paintCtl(); paintList(); sheet.hidden = false;
+        const on = q('.vp-row.on'); if (on) on.scrollIntoView({ block: 'center' });
+        refreshNara();
+      }
+      async function refreshNara() { // which Nara voices are already in the phone (Cache API is async)
+        const T = NTT(); if (!T) return;
+        for (const [nid] of T.voices) { try { naraCached[nid] = await T.isCached(nid); } catch (e) { naraCached[nid] = false; } }
+        if (!sheet.hidden) paintList();
+      }
+      function stopPv() { if (pvPlay) { try { pvPlay.src.stop(); } catch (e) { /* already stopped */ } try { pvPlay.ctx.close(); } catch (e) { /* closed */ } pvPlay = null; } }
+      function closeSheet() { stopPv(); sheet.hidden = true; }
+      async function naraPreview(nid, btn) {
+        const T = NTT(); if (!T) return msg('⚠ nara.js မတွေ့ပါ');
+        if (pvBusy) return;
+        const gen = document.getElementById('rsVo'); if (gen && gen.disabled) return msg('အသံထုတ်နေတုန်း နမူနာ မနားထောင်နိုင်ပါ — ပြီးမှ ပြန်နှိပ်ပါ');
+        pvBusy = true; stopPv(); msg('Nara နမူနာ ပြင်ဆင်နေသည်...'); btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+        try {
+          const r = await T.preview(nid, m => msg(m)), i16 = new Int16Array(r.pcmBuffer), f = new Float32Array(i16.length);
+          for (let k = 0; k < i16.length; k++) f[k] = i16[k] / 32768;
+          const ctx = new (window.AudioContext || window.webkitAudioContext)(), buf = ctx.createBuffer(1, f.length, r.sampleRate); buf.copyToChannel(f, 0);
+          const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = st.speed; src.connect(ctx.destination); src.onended = () => msg(''); src.start(); pvPlay = { src, ctx }; msg('▶ ' + T.nameOf(nid) + ' နမူနာ');
+          naraCached[nid] = true;
+        } catch (e) { msg('✗ ' + ((e && e.message) || e)); }
+        finally { pvBusy = false; btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-play"></i>'; }
+      }
+      async function naraDownload(nid) {
+        const T = NTT(); if (!T || naraDl[nid] !== undefined) return;
+        naraDl[nid] = 0; paintList();
+        try {
+          await T.download(nid, (m, p) => { naraDl[nid] = p; msg(m); const el = q('.vp-row[data-v="nara:' + nid + '"] .dlp'); if (el) el.textContent = p + '%'; });
+          naraCached[nid] = true; msg('✓ ' + T.nameOf(nid) + ' ဒေါင်းပြီး — ▶ နဲ့ နမူနာ နားထောင်နိုင်ပါပြီ');
+        } catch (e) { msg('✗ ' + ((e && e.message) || e)); }
+        finally { delete naraDl[nid]; if (!sheet.hidden) paintList(); if (NB()) NB().repaint(); }
+      }
+      async function naraRemove(nid) {
+        const T = NTT(); if (!T) return;
+        if (!confirm(T.nameOf(nid) + ' ကို ဖုန်းထဲက ဖျက်မလား?')) return;
+        try { stopPv(); await T.remove(nid); naraCached[nid] = false; msg(''); } catch (e) { msg('✗ ' + ((e && e.message) || e)); }
+        if (!sheet.hidden) paintList(); if (NB()) NB().repaint();
+      }
+      async function preview(id, btn) {
+        if (/^nara:/.test(id)) return naraPreview(id.slice(5), btn);
+        if (pvBusy) return;
+        const gen = document.getElementById('rsVo'); if (gen && gen.disabled) return msg('အသံထုတ်နေတုန်း နမူနာ မနားထောင်နိုင်ပါ — ပြီးမှ ပြန်နှိပ်ပါ');
+        if (typeof synthesizeChunk !== 'function') return msg('✗ synthesizeChunk မတွေ့ပါ');
+        pvBusy = true; stopPv(); msg('နမူနာ ထုတ်နေသည်...'); btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+        const edge = /^edge:/.test(id);
+        try {
+          try { if (typeof readTtsSettings === 'function') readTtsSettings(); } catch (e) { /* settings read is optional */ }
+          if (typeof setEdgeProsody === 'function') setEdgeProsody(edge ? edgeRate(st.speed) : 0, edge ? st.pitch : 0);
+          try { if (typeof ttsAborted !== 'undefined') ttsAborted = false; } catch (e) { /* not available */ } let r; try { r = await synthesizeChunk(SAMPLE, id); } finally { if (typeof setEdgeProsody === 'function') setEdgeProsody(0, 0); }
+          const i16 = new Int16Array(r.pcmBuffer, 0, r.pcmBuffer.byteLength >> 1), f = new Float32Array(i16.length);
+          for (let k = 0; k < i16.length; k++) f[k] = i16[k] / 32768;
+          const ctx = new (window.AudioContext || window.webkitAudioContext)(), buf = ctx.createBuffer(1, f.length, r.sampleRate); buf.copyToChannel(f, 0);
+          const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = edge ? 1 : st.speed; src.connect(ctx.destination); src.onended = () => msg(''); src.start(); pvPlay = { src, ctx }; msg('▶ နမူနာ ဖွင့်နေသည်');
+        } catch (e) { msg('✗ ' + ((e && e.message) || e) + (edge ? ' (Edge Worker URL ထည့်ထားလား စစ်ပါ)' : ' (Gemini key ထည့်ထားလား စစ်ပါ)')); }
+        finally { pvBusy = false; btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-play"></i>'; }
+      }
+      function apply() {
+        const B = NB(), toNara = /^nara:/.test(sel) && !!B;
+        if (toNara) B.set(sel.slice(5)); // a Nara voice was picked -> Nara on with that voice
+        else {
+          if (sel && !/^nara:/.test(sel) && sel !== voiceSelect.value) { voiceSelect.value = sel; fire(voiceSelect); }
+          if (B && B.on) B.off();
+          const nara = document.getElementById('rsNara'); if (nara && nara.value) { const off = document.querySelector('#nvSeg span[data-m="off"]'); if (off) off.click(); } // Nara off → this voice is used
+        }
+        const s = spd(); if (s) { s.value = String(st.speed); fire(s); }
+        const p = pitchEl(); if (p) { p.value = String(st.pitch); p.dispatchEvent(new Event('input', { bubbles: true })); }
+        const pa = pauseEl(); if (pa) { const want = st.pause ? (+pa.value > 0.05 ? pa.value : '0.18') : '0.02'; if (pa.value !== want) { pa.value = want; pa.dispatchEvent(new Event('change', { bubbles: true })); } }
+        const k = keepEl(); if (k && k.checked !== st.keep) { k.checked = st.keep; k.dispatchEvent(new Event('change', { bubbles: true })); }
+        const ro = rolesEl(); if (ro && ro.checked !== st.roles) { ro.checked = st.roles; ro.dispatchEvent(new Event('change', { bubbles: true })); }
+        paintCard();
+      }
+
+      card.addEventListener('click', openSheet);
+      if (NB() && NTT()) { const hs = document.createElement('style'); hs.textContent = '#nvCard,.rs-nara{display:none!important}'; document.head.appendChild(hs); } // the whole Nara free box is hidden only (not removed): Nara voices are picked in this sheet now
+      { const old = document.getElementById('nvSheet'); // the Nara card / Nara tab used to open the small Nara-only sheet: open this full sheet instead (the old sheet's code is untouched)
+        if (old) new MutationObserver(() => { if (!old.hidden && NTT() && NB()) { old.hidden = true; openSheet(); } }).observe(old, { attributes: true, attributeFilter: ['hidden'] }); }
+      sheet.addEventListener('click', e => {
+        if (e.target === sheet) return closeSheet();
+        const chip = e.target.closest('.vp-chip'); if (chip) { filter = chip.dataset.f; sheet.querySelectorAll('.vp-chip').forEach(c => c.classList.toggle('on', c === chip)); return paintList(); }
+        if (e.target.closest('#vpSrch')) { const i = q('#vpQ'); i.hidden = !i.hidden; if (!i.hidden) i.focus(); return; }
+        const stp = e.target.closest('.vp-st'); if (stp) { const d = +stp.dataset.d; if (stp.dataset.k === 'sp') { const sp = q('#vpSp'); st.speed = clamp(Math.round((st.speed + d * (+sp.step || 0.05)) * 100) / 100, +sp.min, +sp.max); } else { const pi = q('#vpPi'); st.pitch = clamp(st.pitch + d * (+pi.step || 1), +pi.min, +pi.max); } return paintCtl(); }
+        const row = e.target.closest('.vp-row'); if (!row) return;
+        const act = e.target.closest('[data-a]');
+        if (act && /^nara:/.test(row.dataset.v)) { const nid = row.dataset.v.slice(5); sel = row.dataset.v; if (act.dataset.a === 'dl') { paintList(); return naraDownload(nid); } if (act.dataset.a === 'rm') { paintList(); return naraRemove(nid); } }
+        const pl = e.target.closest('.vp-pl'); if (pl) { sel = row.dataset.v; paintList(); const nb = q('.vp-row.on .vp-pl'); return preview(row.dataset.v, nb || pl); }
+        sel = row.dataset.v; paintList();
+      });
+      q('#vpSp').addEventListener('input', e => { st.speed = +e.target.value; paintCtl(); });
+      q('#vpPi').addEventListener('input', e => { st.pitch = +e.target.value; paintCtl(); });
+      q('#vpPause').addEventListener('change', e => { st.pause = e.target.checked; });
+      q('#vpKeep').addEventListener('change', e => { st.keep = e.target.checked; });
+      q('#vpRoles').addEventListener('change', e => { st.roles = e.target.checked; });
+      q('#vpQ').addEventListener('input', paintList);
+      q('#vpClose').addEventListener('click', closeSheet);
+      q('#vpSelect').addEventListener('click', () => { apply(); closeSheet(); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
+    } catch (e) { /* leave the app untouched */ }
+  }
+  init(); window.addEventListener('DOMContentLoaded', init); window.addEventListener('load', init);
+})();
+
+// ---- ♂ ယောက်ျား / ♀ မိန်းမ အသံ box နှစ်ခု: box တစ်ခုချင်းမှာ ကိုယ့်ကျား/မ အသံပဲ ပြမယ် (added at the end; nothing above this line was changed) ----
+// Why: fillRoleVoices() above fills the two boxes when this file starts, BEFORE the Gemini voices are renamed / extended (block further up),
+// so both boxes showed the same 8 English-named voices, male and female mixed. This block re-fills them AFTER that, one gender per box,
+// with the Burmese names, and does it again every time fillRoleVoices() rewrites a box (a MutationObserver watches the two selects).
+// Only the option lists change: ids / values sent to the voice engines are NOT changed. Nara is left exactly as it was.
+// Guarded: if something it needs is missing, it does nothing and cannot break the app.
+(function () {
+  const EDGE_NAME = { thiha: 'သီဟ (Thiha)', nilar: 'နီလာ (Nilar)' };
+  const genderOf = v => {
+    const id = String(v.id), m = String(v.name || '').match(/^([♂♀])/);
+    return /thiha/i.test(id) ? 'm' : /nilar/i.test(id) ? 'f' : m ? (m[1] === '♂' ? 'm' : 'f') : '';
+  };
+  let busy = false, obs = null;
+  function refill() {
+    if (busy) return;
+    try {
+      const M = document.getElementById('rsVoM'), F = document.getElementById('rsVoF'), nara = document.getElementById('rsNara');
+      if (!M || !F || typeof VOICES === 'undefined' || !Array.isArray(VOICES) || typeof voiceSelect === 'undefined' || !voiceSelect) return;
+      // every kind of voice (Edge + Gemini + Nara): one gender per box. Nara voices whose gender is not known (Shoon, Htet Myat) are offered in both boxes.
+      const NG = { 'ko-banyar': 'm', 'thazin': 'f' }, T = window.NaraTTS;
+      const pool = VOICES.concat(T ? T.voices.map(([i, t]) => ({ id: 'nara:' + i, name: t + ' · Nara', nara: true, g: NG[i] || '' })) : []);
+      busy = true;
+      [[M, 'm'], [F, 'f']].forEach(([sel, g]) => {
+        const list = pool.filter(v => v.nara ? (v.g === g || v.g === '') : genderOf(v) === g);
+        if (!list.length) return; // nothing to split: keep the box as it is
+        sel.dataset.fam = 'all'; // fillRoleVoices() skips a box whose data-fam is already 'all': keep it truthful
+        const same = sel.options.length === list.length && list.every((v, i) => sel.options[i].value === String(v.id) && sel.options[i].textContent === optName(v));
+        if (same) return;
+        const keep = sel.value;
+        sel.textContent = '';
+        list.forEach(v => { const o = document.createElement('option'); o.value = String(v.id); o.textContent = optName(v); sel.appendChild(o); });
+        sel.value = list.some(v => String(v.id) === keep) ? keep : String(list[0].id); // keep the earlier choice when it is still in this box
+      });
+      const note = document.getElementById('rsRolesNote');
+      if (note) note.textContent = 'Narrator = အပေါ်မှာ ရွေးထားတဲ့ အသံ။ ♂ / ♀ အသံကို Edge၊ Gemini၊ Nara ထဲက ကြိုက်တာ ရောရွေးလို့ရပါတယ်။';
+    } catch (e) { /* leave the app untouched */ }
+    finally { busy = false; if (obs) obs.takeRecords(); } // ignore the changes we just made ourselves
+  }
+  function optName(v) {
+    const k = /thiha/i.test(v.id) ? 'thiha' : /nilar/i.test(v.id) ? 'nilar' : '';
+    return k ? EDGE_NAME[k] + ' · Edge' : String(v.name);
+  }
+  function start() {
+    try {
+      const M = document.getElementById('rsVoM'), F = document.getElementById('rsVoF');
+      if (!M || !F) return;
+      obs = new MutationObserver(refill);
+      [M, F].forEach(s => obs.observe(s, { childList: true }));
+      refill();
+    } catch (e) { /* leave the app untouched */ }
+  }
+  start(); window.addEventListener('load', refill);
+})();
+
+// ---- ♂ ယောက်ျား / ♀ မိန်းမ အသံ box နှစ်ခု: ဒီဇိုင်းအသစ် (card + "အသံ ရွေးပါ" bottom sheet) (added at the end; nothing above this line was changed) ----
+// The two plain dropdowns (#rsVoM / #rsVoF) are only HIDDEN, not removed: the app keeps reading / filling them exactly as before
+// (fillRoleVoices(), the one-gender-per-box block above, the voice engines, autosave / History). Each box now shows a card; tapping it opens a
+// bottom sheet that lists the SAME options of that select (so a box shows only its own ♂ / ♀ voices) with filter chips, search and a ▶ sample per voice.
+// "ရွေးမယ်" writes the pick back into the hidden select and fires its 'change' event, like a hand pick on the old dropdown did.
+// The card repaints whenever the app changes the select (options rewritten or .value set from code). Own CSS is injected here, redesign.css is not touched.
+// Guarded: if something it needs is missing, it does nothing and cannot break the app.
+(function () {
+  const SAMPLE = 'မင်္ဂလာပါ။ ဒီအသံနဲ့ ဇာတ်လမ်းအကျဉ်းကို ပြောပြပါမယ်။';
+  const ROLE = { rsVoM: { g: 'm', title: '♂ ယောက်ျား အသံ', icon: 'fa-mars' }, rsVoF: { g: 'f', title: '♀ မိန်းမ အသံ', icon: 'fa-venus' } };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const NTT = () => window.NaraTTS || null, NB = () => window.__recapNara || null;
+  let inited = false;
+
+  // one <option> of the hidden select -> what the card / sheet shows
+  function parse(o) {
+    const id = String(o.value), txt = String(o.textContent || '').trim().replace(/^[♂♀]\s*/, '');
+    const tag = /^nara:/.test(id) ? 'Nara' : /^edge:/.test(id) ? 'Edge' : 'Gemini';
+    const p = txt.split(' · '), style = p.slice(1).filter(x => x !== 'Edge' && x !== 'Nara').join(' · ');
+    return { id, name: p[0] || txt, style, tag, native: tag === 'Edge' };
+  }
+
+  function init() {
+    try {
+      if (inited) return;
+      const M = document.getElementById('rsVoM'), F = document.getElementById('rsVoF'), box = document.getElementById('rsRolesBox');
+      if (!M || !F || !box) return;
+      inited = true;
+
+      const css = document.createElement('style');
+      css.textContent = `
+.vb-wrap{display:flex;flex-direction:column;gap:12px;margin:8px 0 2px}
+.vb-f{display:flex;flex-direction:column;gap:6px}
+.vb-lab{font-size:12.5px;font-weight:700;color:var(--mute,#888)}
+html[data-theme] button.vb-card.vb-card,button.vb-card{display:flex!important;align-items:center;gap:12px;width:100%;min-height:68px;padding:10px 14px;margin:0;text-align:left;font:inherit;cursor:pointer;background:var(--card,#fff)!important;color:var(--ink,#222)!important;border:1.5px solid var(--line,#e8d9cf)!important;border-radius:18px!important;box-shadow:var(--shadow,none)!important;-webkit-tap-highlight-color:transparent}
+html[data-theme] button.vb-card.vb-card:active{transform:scale(.985)}
+html[data-theme] button.vb-card.vb-card *{color:inherit!important}
+.vb-ic{flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:18px}
+html[data-theme] button.vb-card.vb-card .vb-ic i{color:#fff!important}
+button.vb-card[data-g="m"] .vb-ic{background:linear-gradient(135deg,#2f7be8,#5aa0ff)}
+button.vb-card[data-g="f"] .vb-ic{background:linear-gradient(135deg,#e8478f,#ff7ab0)}
+.vb-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.vb-tx b{display:block;font-size:15.5px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-theme] button.vb-card.vb-card .vb-tx small{display:block;font-size:12.5px;line-height:1.4;color:var(--mute,#888)!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vb-cv{flex:none;font-size:14px;opacity:.7}
+#vbSheet{position:fixed;inset:0;z-index:2147483300;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}#vbSheet[hidden]{display:none}
+.vb-box{width:100%;max-width:520px;max-height:90vh;display:flex;flex-direction:column;box-sizing:border-box;background:var(--card,#fff);color:var(--ink,#222);border-radius:24px 24px 0 0;padding:10px 14px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -10px 40px rgba(0,0,0,.35)}
+@media(min-width:768px){#vbSheet{align-items:center}.vb-box{border-radius:24px}}
+.vb-grab{flex:none;width:46px;height:5px;border-radius:9px;background:var(--line,#ddd);margin:0 auto 12px}
+.vb-h{flex:none;display:flex;align-items:baseline;justify-content:space-between;margin:0 2px 10px}.vb-h b{font-size:18px}.vb-h small{color:var(--mute,#888);font-size:12.5px}
+.vb-fb{flex:none;display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.vb-chip{padding:7px 14px;border-radius:999px;border:1px solid var(--line,#ddd);background:var(--tint,#f6f2ee);color:var(--ink,#222);font-size:13px;font-weight:700;cursor:pointer;user-select:none}
+.vb-chip.on{background:var(--grad,linear-gradient(135deg,#e5322d,#ff7a2f));color:#fff;border-color:transparent}
+.vb-srch{margin-left:auto;width:40px;height:34px;display:grid;place-items:center;border-radius:12px;border:1px solid var(--line,#ddd);background:var(--tint,#f6f2ee);color:var(--ink,#222);cursor:pointer}
+#vbQ{flex:none;width:100%;box-sizing:border-box;margin:0 0 8px;padding:10px 12px;border-radius:12px;border:1px solid var(--line,#ddd);background:var(--tint,#f6f2ee);color:var(--ink,#222);font:inherit}
+.vb-list{flex:1 1 auto;min-height:120px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px;padding:2px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.vb-row{flex:none;display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:16px;border:1.5px solid var(--line,#e5ddd6);background:var(--tint,#faf6f2);cursor:pointer}
+.vb-row.on{border-color:var(--b2,#ff7a2f);background:var(--tint2,#fff1ea)}
+.vb-rad{flex:none;width:22px;height:22px;border-radius:50%;border:2px solid var(--line,#cfc4bd);box-sizing:border-box;display:grid;place-items:center;color:#fff;font-size:11px}
+.vb-row.on .vb-rad{border-color:var(--b2,#ff7a2f);background:var(--b2,#ff7a2f)}
+.vb-in{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}.vb-in b{font-size:15.5px;line-height:1.4;word-break:break-word}
+.vb-in small{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--mute,#888);font-size:12.5px;line-height:1.4}
+.vb-t{display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(127,127,127,.18);color:var(--ink,#222);font-size:11px;font-weight:700}
+.vb-t.n{background:rgba(31,157,91,.16);color:#1f9d5b}
+.vb-pl{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line,#ddd);background:var(--card,#fff);color:var(--b1,#e5322d);cursor:pointer;font-size:14px}.vb-pl:disabled{opacity:.5}
+.vb-hint{flex:none;margin:2px 2px 6px;color:var(--mute,#888);font-size:12px;line-height:1.5}
+.vb-msg{flex:none;min-height:16px;margin:0 2px 4px;color:var(--mute,#888);font-size:12px;line-height:1.5;word-break:break-word}
+.vb-btns{flex:none;display:flex;gap:10px}.vb-btns button{flex:1;min-height:48px;padding:12px;border-radius:14px;border:1px solid var(--line,#ddd);background:var(--tint,#f6f2ee);color:var(--ink,#222);font:inherit;font-weight:800;cursor:pointer}
+.vb-btns .pri{background:var(--grad,linear-gradient(135deg,#e5322d,#ff7a2f));color:#fff;border-color:transparent;box-shadow:0 6px 16px rgba(229,50,45,.25)}`;
+      document.head.appendChild(css);
+
+      // ---- the two cards (the old labels + dropdowns stay in the page, only hidden) ----
+      const wrap = document.createElement('div'); wrap.className = 'vb-wrap';
+      const boxes = [M, F].map(sel => {
+        const r = ROLE[sel.id], f = document.createElement('div'); f.className = 'vb-f';
+        const lab = document.createElement('span'); lab.className = 'vb-lab'; lab.textContent = r.title;
+        const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'vb-card'; btn.dataset.g = r.g; btn.id = 'vbCard_' + r.g;
+        btn.innerHTML = '<span class="vb-ic"><i class="fa-solid ' + r.icon + '"></i></span><span class="vb-tx"><b></b><small></small></span><i class="fa-solid fa-chevron-down vb-cv"></i>';
+        f.appendChild(lab); f.appendChild(btn); wrap.appendChild(f);
+        const old = sel.closest('label'); if (old) old.style.display = 'none';
+        return { sel, btn, g: r.g, title: r.title };
+      });
+      const firstLabel = M.closest('label');
+      if (firstLabel && firstLabel.parentNode === box) box.insertBefore(wrap, firstLabel); else box.appendChild(wrap);
+
+      function paint(b) {
+        const o = b.sel.selectedIndex >= 0 ? b.sel.options[b.sel.selectedIndex] : null, p = o ? parse(o) : null;
+        b.btn.querySelector('b').textContent = p ? p.name : 'အသံ ရွေးပါ';
+        b.btn.querySelector('small').textContent = p ? [p.tag + (p.native ? ' · Native' : ''), p.style].filter(Boolean).join(' · ') : 'နှိပ်ပြီး ရွေးပါ';
+      }
+      const paintAll = () => { try { boxes.forEach(paint); } catch (e) { /* cosmetic only */ } };
+      // the app fills the selects from code: rewritten options -> childList; sel.value = ... -> the setter below (no event is fired for that)
+      const vd = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+      boxes.forEach(b => {
+        new MutationObserver(paintAll).observe(b.sel, { childList: true });
+        b.sel.addEventListener('change', paintAll);
+        if (vd && vd.get && vd.set) Object.defineProperty(b.sel, 'value', { configurable: true, get() { return vd.get.call(this); }, set(v) { vd.set.call(this, v); paintAll(); } });
+      });
+      paintAll();
+
+      // ---- the sheet ----
+      const sheet = document.createElement('div'); sheet.id = 'vbSheet'; sheet.hidden = true;
+      sheet.innerHTML = `<div class="vb-box" role="dialog" aria-modal="true">
+        <div class="vb-grab"></div>
+        <div class="vb-h"><b id="vbTitle"></b><small id="vbCnt"></small></div>
+        <div class="vb-fb"><span class="vb-chip on" data-f="all" role="button" tabindex="0">အားလုံး</span><span class="vb-chip" data-f="Gemini" role="button" tabindex="0">Gemini</span><span class="vb-chip" data-f="Edge" role="button" tabindex="0">Edge</span><span class="vb-chip" data-f="Nara" role="button" tabindex="0">Nara</span><span class="vb-srch" id="vbSrch" role="button" tabindex="0" aria-label="ရှာမယ်"><i class="fa-solid fa-magnifying-glass"></i></span></div>
+        <input id="vbQ" type="text" placeholder="အသံနာမည် ရှာပါ..." hidden>
+        <div class="vb-list" id="vbList"></div>
+        <p class="vb-hint">▶ နှိပ်ရင် နမူနာ နားထောင်လို့ရတယ်။ Speed / Pitch ကို အပေါ်က "အသံ ရွေးပါ" card မှာ ညှိပါ။</p>
+        <p class="vb-msg" id="vbMsg"></p>
+        <div class="vb-btns"><button type="button" id="vbClose">ပိတ်မယ်</button><button type="button" id="vbSelect" class="pri">ရွေးမယ်</button></div></div>`;
+      document.body.appendChild(sheet);
+      const q = s => sheet.querySelector(s), msg = t => { q('#vbMsg').textContent = t || ''; };
+      let cur = null, pick = '', filter = 'all', pvBusy = false, pvPlay = null; const naraCached = {}, naraDl = {};
+
+      // current Speed / Pitch of the app (only read here, for the ▶ sample)
+      const speedNow = () => { try { return (typeof speedSlider !== 'undefined' && speedSlider && +speedSlider.value) || 1; } catch (e) { return 1; } };
+      const pitchNow = () => { const p = document.querySelector('#recapView input[data-k="vpitch"]'); return p ? (+p.value || 0) : 0; };
+
+      function paintList() {
+        const text = q('#vbQ').value.trim().toLowerCase(), all = cur ? [...cur.options].map(parse) : [];
+        sheet.querySelectorAll('.vb-chip').forEach(c => { c.style.display = (c.dataset.f === 'all' || all.some(v => v.tag === c.dataset.f)) ? '' : 'none'; c.classList.toggle('on', c.dataset.f === filter); });
+        const list = all.filter(v => (filter === 'all' || v.tag === filter) && (!text || (v.name + ' ' + v.style).toLowerCase().includes(text)));
+        q('#vbCnt').textContent = list.length + ' အသံ';
+        const keepTop = q('#vbList').scrollTop;
+        q('#vbList').innerHTML = '';
+        list.forEach(v => {
+          const row = document.createElement('div'); row.className = 'vb-row' + (v.id === pick ? ' on' : ''); row.dataset.v = v.id; row.tabIndex = 0;
+          row.innerHTML = '<span class="vb-rad">' + (v.id === pick ? '<i class="fa-solid fa-check"></i>' : '') + '</span><div class="vb-in"><b></b><small></small></div><button type="button" class="vb-pl" aria-label="နမူနာ နားထောင်မယ်"><i class="fa-solid fa-play"></i></button>';
+          row.querySelector('b').textContent = v.name;
+          const sm = row.querySelector('small'), t = document.createElement('span'); t.className = 'vb-t' + (v.native ? ' n' : ''); t.textContent = v.native ? 'Native · Edge' : v.tag; sm.appendChild(t);
+          if (v.style) sm.appendChild(document.createTextNode(v.style));
+          if (v.tag === 'Nara') { // Nara: ▶ only when the voice is already in the phone, else a download button (never downloads by itself)
+            const nid = v.id.slice(5), pl = row.querySelector('.vb-pl'), dl = naraDl[nid], T = NTT();
+            const t2 = document.createElement('span'); t2.className = 'vb-t' + (naraCached[nid] ? ' n' : ''); t2.textContent = naraCached[nid] ? 'Offline' : (T ? T.sizeMB : 181) + ' MB'; sm.appendChild(t2);
+            if (dl !== undefined) { const pc = document.createElement('span'); pc.className = 'vb-t dlp'; pc.textContent = dl + '%'; pl.replaceWith(pc); }
+            else if (naraCached[nid] === false) { pl.dataset.a = 'dl'; pl.setAttribute('aria-label', 'ဒေါင်းမယ်'); pl.innerHTML = '<i class="fa-solid fa-download"></i>'; }
+          }
+          q('#vbList').appendChild(row);
+        });
+        if (!list.length) q('#vbList').innerHTML = '<p class="vb-hint">ရှာလို့မတွေ့ပါ</p>';
+        q('#vbList').scrollTop = keepTop;
+      }
+      async function refreshNara() { // which Nara voices are already in the phone (Cache API is async)
+        const T = NTT(); if (!T || !cur) return;
+        for (const [nid] of T.voices) { try { naraCached[nid] = await T.isCached(nid); } catch (e) { naraCached[nid] = false; } }
+        if (!sheet.hidden) paintList();
+      }
+      function open(b) {
+        cur = b.sel; pick = cur.value; filter = 'all'; q('#vbQ').value = ''; q('#vbQ').hidden = true; msg('');
+        q('#vbTitle').textContent = b.title + ' ရွေးပါ';
+        paintList(); sheet.hidden = false;
+        const on = q('.vb-row.on'); if (on) on.scrollIntoView({ block: 'center' });
+        refreshNara();
+      }
+      function stopPv() { if (pvPlay) { try { pvPlay.src.stop(); } catch (e) { /* already stopped */ } try { pvPlay.ctx.close(); } catch (e) { /* closed */ } pvPlay = null; } }
+      function closeSheet() { stopPv(); sheet.hidden = true; cur = null; }
+      function playPcm(r, rate) {
+        const i16 = new Int16Array(r.pcmBuffer, 0, r.pcmBuffer.byteLength >> 1), f = new Float32Array(i16.length);
+        for (let k = 0; k < i16.length; k++) f[k] = i16[k] / 32768;
+        const ctx = new (window.AudioContext || window.webkitAudioContext)(), buf = ctx.createBuffer(1, f.length, r.sampleRate); buf.copyToChannel(f, 0);
+        const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate; src.connect(ctx.destination); src.onended = () => msg(''); src.start(); pvPlay = { src, ctx };
+      }
+      async function naraPreview(nid, btn) {
+        const T = NTT(); if (!T) return msg('⚠ nara.js မတွေ့ပါ');
+        if (pvBusy) return;
+        const gen = document.getElementById('rsVo'); if (gen && gen.disabled) return msg('အသံထုတ်နေတုန်း နမူနာ မနားထောင်နိုင်ပါ — ပြီးမှ ပြန်နှိပ်ပါ');
+        pvBusy = true; stopPv(); msg('Nara နမူနာ ပြင်ဆင်နေသည်...'); btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+        try { const r = await T.preview(nid, m => msg(m)); playPcm(r, speedNow()); msg('▶ ' + T.nameOf(nid) + ' နမူနာ'); naraCached[nid] = true; }
+        catch (e) { msg('✗ ' + ((e && e.message) || e)); }
+        finally { pvBusy = false; btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-play"></i>'; }
+      }
+      async function naraDownload(nid) {
+        const T = NTT(); if (!T || naraDl[nid] !== undefined) return;
+        naraDl[nid] = 0; paintList();
+        try {
+          await T.download(nid, (m, p) => { naraDl[nid] = p; msg(m); const el = q('.vb-row[data-v="nara:' + nid + '"] .dlp'); if (el) el.textContent = p + '%'; });
+          naraCached[nid] = true; msg('✓ ' + T.nameOf(nid) + ' ဒေါင်းပြီး — ▶ နဲ့ နမူနာ နားထောင်နိုင်ပါပြီ');
+        } catch (e) { msg('✗ ' + ((e && e.message) || e)); }
+        finally { delete naraDl[nid]; if (!sheet.hidden) paintList(); if (NB() && NB().repaint) NB().repaint(); }
+      }
+      async function preview(id, btn) {
+        if (/^nara:/.test(id)) return naraPreview(id.slice(5), btn);
+        if (pvBusy) return;
+        const gen = document.getElementById('rsVo'); if (gen && gen.disabled) return msg('အသံထုတ်နေတုန်း နမူနာ မနားထောင်နိုင်ပါ — ပြီးမှ ပြန်နှိပ်ပါ');
+        if (typeof synthesizeChunk !== 'function') return msg('✗ synthesizeChunk မတွေ့ပါ');
+        pvBusy = true; stopPv(); msg('နမူနာ ထုတ်နေသည်...'); btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+        const edge = /^edge:/.test(id), sp = speedNow();
+        try {
+          try { if (typeof readTtsSettings === 'function') readTtsSettings(); } catch (e) { /* settings read is optional */ }
+          if (typeof setEdgeProsody === 'function') setEdgeProsody(edge ? clamp(Math.round((sp - 1) * 100), -50, 100) : 0, edge ? pitchNow() : 0);
+          try { if (typeof ttsAborted !== 'undefined') ttsAborted = false; } catch (e) { /* not available */ } let r; try { r = await synthesizeChunk(SAMPLE, id); } finally { if (typeof setEdgeProsody === 'function') setEdgeProsody(0, 0); }
+          playPcm(r, edge ? 1 : sp); msg('▶ နမူနာ ဖွင့်နေသည်');
+        } catch (e) { msg('✗ ' + ((e && e.message) || e) + (edge ? ' (Edge Worker URL ထည့်ထားလား စစ်ပါ)' : ' (Gemini key ထည့်ထားလား စစ်ပါ)')); }
+        finally { pvBusy = false; btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-play"></i>'; }
+      }
+      function apply() {
+        if (!cur || !pick || ![...cur.options].some(o => o.value === pick)) return;
+        if (cur.value !== pick) cur.value = pick;
+        cur.dispatchEvent(new Event('change', { bubbles: true })); // = a hand pick (the app marks the box as "chosen by hand" on this event)
+        paintAll();
+      }
+
+      boxes.forEach(b => b.btn.addEventListener('click', () => open(b)));
+      sheet.addEventListener('click', e => {
+        if (e.target === sheet) return closeSheet();
+        const chip = e.target.closest('.vb-chip'); if (chip) { filter = chip.dataset.f; return paintList(); }
+        if (e.target.closest('#vbSrch')) { const i = q('#vbQ'); i.hidden = !i.hidden; if (!i.hidden) i.focus(); return; }
+        const row = e.target.closest('.vb-row'); if (!row) return;
+        const act = e.target.closest('[data-a]');
+        if (act && act.dataset.a === 'dl' && /^nara:/.test(row.dataset.v)) { pick = row.dataset.v; paintList(); return naraDownload(row.dataset.v.slice(5)); }
+        const pl = e.target.closest('.vb-pl'); if (pl) { pick = row.dataset.v; paintList(); const nb = q('.vb-row.on .vb-pl'); return preview(row.dataset.v, nb || pl); }
+        pick = row.dataset.v; paintList();
+      });
+      q('#vbQ').addEventListener('input', paintList);
+      q('#vbClose').addEventListener('click', closeSheet);
+      q('#vbSelect').addEventListener('click', () => { apply(); closeSheet(); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
+    } catch (e) { /* leave the app untouched */ }
+  }
+  init(); window.addEventListener('DOMContentLoaded', init); window.addEventListener('load', init);
 })();
