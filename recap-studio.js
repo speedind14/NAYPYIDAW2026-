@@ -12,7 +12,7 @@
   const fmtT = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
   const STEPS = ['Video Import', 'Transcription', 'Translation', 'Voice Over', 'Render'];
   const ST = { file: null, url: '', dur: 0, w: 0, h: 0, subs: [], mixed: null, cues: [], plan: [], done: {}, srcDur: 0, clips: [], subSig: null, keep: false, keepInfo: null };
-  const S = { ratio: '16:9', rot: '0', rotf: 0, size: '720', quality: (['small', 'balanced', 'high'].includes(safeLsGet('neoyangon_recap_quality')) ? safeLsGet('neoyangon_recap_quality') : 'balanced'), mx: 0, my: 0, zoom: 100, fill: 'blur', mirror: 'off', fb: '0', fbColor: '#ffd34d', fbW: 0.7, fbGap: 1.6, fu: '0', fuMir: '1', fuZoom: '1', fuSmart: '0', fuN: 3, fuInt: 4, fuDur: 2, fuPow: 1.15, grain: 0, hue: 0, look: 'none', sub: '1', subSize: 100, subY: 92, subX: 50, subFont: 'def', subColor: '#ffffff', subStroke: '#000000', subStrokeW: 4, subBg: 'none', subBgColor: '#000000', subBgOp: 70, subKaraoke: '0', subHi: '#ffd34d',
+  const S = { ratio: '16:9', rot: '0', rotf: 0, size: '720', quality: (['small', 'balanced', 'high'].includes(safeLsGet('neoyangon_recap_quality')) ? safeLsGet('neoyangon_recap_quality') : 'balanced'), mx: 0, my: 0, zoom: 100, fill: 'blur', fillOp: 100, fillBlur: 50, fillBg: '#000000', fillImg: null, mirror: 'off', fb: '0', fbColor: '#ffd34d', fbW: 0.7, fbGap: 1.6, fu: '0', fuMir: '1', fuZoom: '1', fuSmart: '0', fuN: 3, fuInt: 4, fuDur: 2, fuPow: 1.15, grain: 0, hue: 0, look: 'none', sub: '1', subSize: 100, subY: 92, subX: 50, subFont: 'def', subColor: '#ffffff', subStroke: '#000000', subStrokeW: 4, subBg: 'none', subBgColor: '#000000', subBgOp: 70, subKaraoke: '0', subHi: '#ffd34d',
               keepLen: '0', kMode: 'mute', kBg: 100, kPad: 0.15, kMax: '1.5', orig: 0, musicVol: 0.15, autoSrt: '1', items: [], sel: -1, color: '#ffffff', txtFont: 'def', imgShape: 'circle', wm: '0', wmText: '', wmOp: 55, wmSpeed: 100, wmSize: 100, wmLogo: '0', wmLogoImg: null, cover: null, coverDur: '0.5', coverFit: 'crop', coverTexts: [], cvSel: -1,
               cvStyle: { font: 'def', color: '#ffd34d', stroke: '#000000', strokeW: 5, size: 100, bg: 'none' } };
   // ---- shared by the Step 5 SRT editor (5b) and drawPrev ----
@@ -92,7 +92,8 @@
       <div id="rsTlManual" hidden><h4 class="rs-h4">Manual import</h4>
         <p class="rs-note">Prompt ကို copy → ChatGPT / Gemini / Claude စတာတွေမှာ paste လုပ်ပြီး ဘာသာပြန် → ထွက်လာတဲ့ JSON ကို အောက်မှာ paste လုပ်ပြီး Import နှိပ်ပါ။</p>
         <label id="rsPartBox" hidden>Part<select id="rsPart" class="rs-in"></select></label>
-        <div class="rs-links"><button id="rsCpTr" class="rs-btn">Translate prompt</button><button id="rsCpRt" class="rs-btn">Retell prompt</button></div>
+        <div class="rs-links"><button id="rsCpTr" class="rs-btn">Translate prompt</button><button id="rsCpRt" class="rs-btn">Retell prompt</button><button id="rsCpSh" class="rs-btn">Short recap prompt</button><button id="rsCpDl" class="rs-btn">Dialogue prompt</button><button id="rsCpCa" class="rs-btn">Casual prompt</button><button id="rsCpCu" class="rs-btn">Custom prompt</button></div>
+        <textarea id="rsCpTx" class="rs-in" rows="3" placeholder="Custom prompt အတွက် ကိုယ့်ညွှန်ကြားချက် ရေးပါ (ဥပမာ - ပိုပြင်းထန်တဲ့ အသံနဲ့ ပြောပါ / ဟာသပါအောင် ပြောပါ)"></textarea>
         <textarea id="rsPrompt" class="rs-in" rows="5" readonly hidden></textarea>
         <textarea id="rsPaste" class="rs-in" rows="6" placeholder="Paste JSON here"></textarea>
         <button id="rsImport" class="rs-btn" disabled>Import JSON</button></div>
@@ -177,7 +178,9 @@
         <div class="rs-panel" data-t="rotate" hidden><h4 class="rs-h4">ROTATE</h4>${tiles('rot', [['0', '0°'], ['90', '90°'], ['180', '180°'], ['270', '270°']])}${rng('rotf', 'Fine rotate', -45, 45, 1, 0, '°')}<button class="rs-btn" type="button" id="rsRotReset">Reset</button><p class="rs-note">90° / 180° / 270° = ဗီဒီယိုကို လှည့်ပေးမယ် (ဖုန်းနဲ့ ဘေးတိုက်ရိုက်ထားတာ ပြင်ဖို့)။ Fine rotate = ထောင့်အနည်းငယ် ပြင်ဖို့ (ဘေးထောင့်တွေ ဖြတ်ကျန်ရင် ZOOM နဲ့ ချဲ့ပါ)။ Preview မှာ ချက်ချင်းမြင်ရပြီး Render မှာလည်း တူတူပါပါမယ်။</p></div>
         <div class="rs-panel" data-t="move" hidden><h4 class="rs-h4">MOVE</h4>${rng('mx', 'Left / right', -50, 50, 1, 0, '%')}${rng('my', 'Up / down', -50, 50, 1, 0, '%')}<button class="rs-btn" data-reset="mx,my">Reset</button></div>
         <div class="rs-panel" data-t="zoom" hidden><h4 class="rs-h4">ZOOM</h4>${rng('zoom', 'Zoom', 100, 200, 1, 100, '%')}<button class="rs-btn" data-reset="zoom">Reset</button></div>
-        <div class="rs-panel" data-t="fill" hidden><h4 class="rs-h4">FILL</h4>${tiles('fill', [['blur', 'Blur'], ['black', 'Black'], ['crop', 'Crop']])}</div>
+        <div class="rs-panel" data-t="fill" hidden><h4 class="rs-h4">FILL</h4>${tiles('fill', [['blur', 'Blur'], ['black', 'Black'], ['crop', 'Crop'], ['image', 'My Photo']])}
+          <div id="rsFillBlur">${rng('fillBlur', 'Blur Strength (မှုန်ဝါးအား)', 1, 100, 1, 50, '')}${rng('fillOp', 'Blur Opacity', 0, 100, 1, 100, '%')}<h4 class="rs-h4">BLUR နောက်ခံ အရောင်</h4>${cdots('fillBg')}<p class="rs-note">Blur Strength = နောက်ခံ ဘယ်လောက် မှုန်ဝါးမလဲ (များရင် ပိုချောပြီး ပိုမှုန်)။ 100% = Blur အပြည့် · ကျလာတာနဲ့အမျှ Blur နောက်ခံ ပိုမှိန်ပြီး အပေါ်က ရွေးထားတဲ့ အရောင် (အဝါ စသဖြင့်) နဲ့ ရောလာမယ်။ 0% = ရွေးထားတဲ့ အရောင်သီးသန့်။ Preview မှာ ချက်ချင်းမြင်ရပြီး Render မှာလည်း တူတူပါပါမယ်။</p></div>
+          <div id="rsFillImg" hidden><label>နောက်ခံပုံ (ဖုန်းထဲက)<input id="rsFillFile" class="rs-in" type="file" accept="image/*"></label><p class="rs-note" id="rsFillHint">ဖုန်းထဲက ပုံတစ်ပုံ ရွေးပါ။ ရွေးထားတဲ့ပုံက ဗီဒီယိုနောက်ခံ အပြည့် ဖြစ်သွားမယ်။ ပုံ မရွေးရသေးရင် နောက်ခံ အနက်ရောင် ဖြစ်နေမယ်။</p></div></div>
         <div class="rs-panel" data-t="mirror" hidden><h4 class="rs-h4">MIRROR</h4>${tiles('mirror', [['off', 'Off'], ['full', 'Full'], ['random', 'Random']])}</div>
         <div class="rs-panel" data-t="frame" hidden><h4 class="rs-h4">FRAME BORDER OVERLAY</h4>${tiles('fb', [['0', 'Off'], ['1', 'On']])}
           <h4 class="rs-h4">COLOR</h4>${cdots('fbColor')}
@@ -820,12 +823,16 @@
     const ctx = { before: ST.subs.slice(Math.max(0, a - 3), a).map(s => (s.textLines || []).join('\n')), after: ST.subs.slice(b, b + 3).map(s => (s.textLines || []).join('\n')) };
     const cps = lang === 'Myanmar (Burmese)' ? getReadingBudgetCps() : 0; if (cps) ctx.budgets = computeReadingBudgets(part, cps);
     let prompt = buildTranslationPrompt(lines, lang, ctx);
-    if (retell) prompt = `MODE: RETELL — this is a movie-recap narration, not a literal subtitle translation. Retell each numbered line in ${lang} as an engaging third-person recap narrator would say it: say who does what, keep the story flowing naturally from one line to the next, and use storyteller wording instead of word-for-word subtitles. Keep exactly one output string per input line, in the same order and count (never merge, split or skip lines), keep each line about as long to speak as its source line so it fits the timing, and do not invent plot facts. Never lose the meaning of the source line. Write natural, smooth spoken ${lang} that is easy for a text-to-speech voice to read aloud (no brackets, symbols, emoji or hard-to-pronounce abbreviations). Everything else below (names, JSON-only output, formatting) still applies, and where it says "subtitle style" this retell style takes priority.\n\n` + prompt;
+    if (retell === 'short') prompt = `MODE: SHORT RECAP — this is a fast-paced movie-recap narration, not a literal subtitle translation. Retell each numbered line in ${lang} in clear, punchy third-person storyteller wording that is SHORTER than the source line: keep only the key action, event or emotion, drop filler, repetition and small talk, and use short simple spoken sentences so the voice-over finishes inside the time of that line. The input below has exactly ${lines.length} numbered lines. OUTPUT FORMAT (this replaces the "JSON array of strings" format given further below): return ONE JSON array with exactly ${lines.length} objects, one per numbered line, in order, like [{"id":1,"text":"..."},{"id":2,"text":"..."}], where "id" is the line number shown below and "text" is the ${lang} string for that line. Count the objects before you answer: never merge two lines into one object and never leave a number out (a short or filler line still gets its own very short text). Keep exactly one output string per input line, in the same order and count (never merge, split or skip lines; if a line is only filler, still output a very short natural phrase for it, never an empty string). Never lose the main meaning of the source line and do not invent plot facts. Write natural, smooth spoken ${lang} that is easy for a text-to-speech voice to read aloud (no brackets, symbols, emoji or hard-to-pronounce abbreviations). Everything else below (names, JSON-only output, formatting) still applies, and where it says "subtitle style" this short recap style takes priority.\n\n` + prompt;
+    else if (retell === 'dialogue') prompt = `MODE: DIALOGUE RECAP — this is a movie-recap narration that must sound like real people talking, not a literal subtitle translation. Rewrite each numbered line in ${lang}. If a line is spoken by a character, write it as natural spoken dialogue in that character's own voice: use the pronouns, politeness level and sentence endings that fit a male or a female speaker and the relationship between the speakers, and keep the emotion (anger, fear, love, humour), without quotation marks or speaker labels. If a line is narration or description, write it as an engaging third-person recap narrator. Decide from the context which one each line is; when unsure, treat it as narration. The input below has exactly ${lines.length} numbered lines. OUTPUT FORMAT (this replaces the "JSON array of strings" format given further below): return ONE JSON array with exactly ${lines.length} objects, one per numbered line, in order, like [{"id":1,"text":"..."},{"id":2,"text":"..."}], where "id" is the line number shown below and "text" is the ${lang} string for that line. Count the objects before you answer: never merge two lines into one object and never leave a number out (a short or filler line still gets its own very short text). Keep exactly one output string per input line, in the same order and count (never merge, split or skip lines), keep each line about as long to speak as its source line so it fits the timing, and do not invent plot facts. Never lose the meaning of the source line. Write natural, smooth spoken ${lang} that is easy for a text-to-speech voice to read aloud (no brackets, symbols, emoji or hard-to-pronounce abbreviations). Everything else below (names, JSON-only output, formatting) still applies, and where it says "subtitle style" this style takes priority.\n\n` + prompt;
+    else if (retell === 'casual') prompt = `MODE: CASUAL STORYTELLING — retell each numbered line in ${lang} in a relaxed, friendly, everyday spoken style, as if a friend is telling the story over a cup of tea: simple common words, short natural sentences, a light and warm tone, and no stiff, formal or bookish wording. The input below has exactly ${lines.length} numbered lines. OUTPUT FORMAT (this replaces the "JSON array of strings" format given further below): return ONE JSON array with exactly ${lines.length} objects, one per numbered line, in order, like [{"id":1,"text":"..."},{"id":2,"text":"..."}], where "id" is the line number shown below and "text" is the ${lang} string for that line. Count the objects before you answer: never merge two lines into one object and never leave a number out (a short or filler line still gets its own very short text). Keep exactly one output string per input line, in the same order and count (never merge, split or skip lines), keep each line about as long to speak as its source line so it fits the timing, and do not invent plot facts. Never lose the meaning of the source line. Write natural, smooth spoken ${lang} that is easy for a text-to-speech voice to read aloud (no brackets, symbols, emoji or hard-to-pronounce abbreviations). Everything else below (names, JSON-only output, formatting) still applies, and where it says "subtitle style" this style takes priority.\n\n` + prompt;
+    else if (retell === 'custom') { const extra = ($('#rsCpTx').value || '').trim(); if (!extra) throw new Error('Custom prompt — ညွှန်ကြားချက်ကို အပေါ်က box ထဲမှာ အရင်ရေးပါ'); prompt = `MODE: CUSTOM — write each numbered line in ${lang} following these extra instructions from the user:\n<<<\n` + extra + `\n>>>\nThe input below has exactly ${lines.length} numbered lines. OUTPUT FORMAT (this replaces the "JSON array of strings" format given further below): return ONE JSON array with exactly ${lines.length} objects, one per numbered line, in order, like [{"id":1,"text":"..."},{"id":2,"text":"..."}], where "id" is the line number shown below and "text" is the ${lang} string for that line. Count the objects before you answer: never merge two lines into one object and never leave a number out (a short or filler line still gets its own very short text). Keep exactly one output string per input line, in the same order and count (never merge, split or skip lines), never lose the meaning of the source line and do not invent plot facts. Write natural, smooth spoken ${lang} that is easy for a text-to-speech voice to read aloud (no brackets, symbols, emoji or hard-to-pronounce abbreviations). Everything else below (names, JSON-only output, formatting) still applies, and where it says "subtitle style" the user's instructions above take priority.\n\n` + prompt; }
+    else if (retell) prompt = `MODE: RETELL — this is a movie-recap narration, not a literal subtitle translation. Retell each numbered line in ${lang} as an engaging third-person recap narrator would say it: say who does what, keep the story flowing naturally from one line to the next, and use storyteller wording instead of word-for-word subtitles. Keep exactly one output string per input line, in the same order and count (never merge, split or skip lines), keep each line about as long to speak as its source line so it fits the timing, and do not invent plot facts. Never lose the meaning of the source line. Write natural, smooth spoken ${lang} that is easy for a text-to-speech voice to read aloud (no brackets, symbols, emoji or hard-to-pronounce abbreviations). Everything else below (names, JSON-only output, formatting) still applies, and where it says "subtitle style" this retell style takes priority.\n\n` + prompt;
     return prompt;
   }
-  [['#rsCpTr', false, 'Translate prompt'], ['#rsCpRt', true, 'Retell prompt']].forEach(([id, retell, label]) => run(id, async () => {
+  [['#rsCpTr', false, 'Translate prompt'], ['#rsCpRt', true, 'Retell prompt'], ['#rsCpSh', 'short', 'Short recap prompt'], ['#rsCpDl', 'dialogue', 'Dialogue prompt'], ['#rsCpCa', 'casual', 'Casual prompt'], ['#rsCpCu', 'custom', 'Custom prompt']].forEach(([id, retell, label]) => run(id, async () => {
     const prompt = buildManualPrompt(retell), ok = await copyText(prompt), box = $('#rsPrompt'), btn = $(id);
-    if (ok) { box.hidden = true; btn.textContent = '✓ Copied'; setTimeout(() => { btn.textContent = label; }, 1600); log('✓ Prompt copy လုပ်ပြီး (' + (retell ? 'Retell' : 'Translate') + ', ' + prompt.length + ' စာလုံး) — ChatGPT/Gemini မှာ paste လုပ်ပါ'); }
+    if (ok) { box.hidden = true; btn.textContent = '✓ Copied'; setTimeout(() => { btn.textContent = label; }, 1600); log('✓ Prompt copy လုပ်ပြီး (' + (retell === true ? 'Retell' : retell || 'Translate') + ', ' + prompt.length + ' စာလုံး) — ChatGPT/Gemini မှာ paste လုပ်ပါ'); }
     else { box.value = prompt; box.hidden = false; box.focus(); box.select(); log('⚠ Auto copy မရပါ — အောက်က box ထဲက စာကို ရွေးပြီး ကိုယ်တိုင် copy လုပ်ပါ'); }
   }));
 
@@ -848,18 +855,27 @@
     if (!arr) { const nl = t.split(/\r?\n/).map(x => x.match(/^\s*(\d+)\s*[.)\]:-]\s*(.+)$/)).filter(Boolean); if (nl.length) arr = nl.map(m => m[2].trim().replace(/^"|",?$/g, '')); }
     if (!arr) throw new Error('JSON ဖတ်မရပါ — [ ] ထဲက စာတန်းတွေပါတဲ့ JSON array ကို paste လုပ်ပါ');
     const pick = x => typeof x === 'string' ? x : x && typeof x === 'object' ? String(x.text ?? x.translation ?? x.translatedText ?? x.t ?? x.output ?? '') : String(x ?? '');
+    let ids = null;
     if (arr.length && arr.every(x => x && typeof x === 'object')) { // objects carrying their own number -> order by it
       const idk = ['id', 'n', 'no', 'num', 'index'].find(k => arr.every(x => Number.isFinite(+x[k])));
-      if (idk) arr = arr.slice().sort((x, y) => x[idk] - y[idk]);
+      if (idk) { arr = arr.slice().sort((x, y) => x[idk] - y[idk]); ids = arr.map(x => +x[idk]); }
     }
-    return arr.map(x => pick(x).replace(/\\+n/g, '\n')); // a "\n" that arrived double-escaped (\\n) is a line break, not text
+    const res = arr.map(x => pick(x).replace(/\\+n/g, '\n')); // a "\n" that arrived double-escaped (\\n) is a line break, not text
+    if (ids) res.ids = ids; // line numbers the other AI wrote: used when it left some lines out
+    return res;
   }
   run('#rsImport', async () => {
     if (!ST.subs.length) throw new Error('Transcription အရင်လုပ်ပါ (Step 2)');
-    const items = parseImported($('#rsPaste').value), [a, b] = partRange(), need = b - a;
+    let items = parseImported($('#rsPaste').value), [a, b] = partRange(), need = b - a;
     let from = a, count = need;
     if (items.length === ST.subs.length && ST.subs.length !== need) { from = 0; count = ST.subs.length; } // whole file pasted while a part is selected
-    else if (items.length !== need) throw new Error(`စာကြောင်းရေ မကိုက်ပါ — ပါလာတာ ${items.length} ကြောင်း၊ လိုတာ ${need} ကြောင်း (Part ရွေးထားတာ မှန်လား စစ်ပါ)`);
+    else if (items.length !== need) {
+      if (items.ids && items.ids.every(n => Number.isInteger(n) && n >= 1 && n <= need)) { // lines carry their own numbers: put each text on its own line, leave the missing numbers blank
+        const al = new Array(need).fill(''); items.forEach((t, i) => { al[items.ids[i] - 1] = t; });
+        const miss = al.map((t, i) => String(t).trim() ? 0 : i + 1).filter(Boolean); items = al;
+        log(`⚠ ပါလာတဲ့ နံပါတ်အတိုင်း ထည့်ပြီး — မပါတဲ့ ${miss.length} ကြောင်း ဗလာထားတယ် (#${miss.join(', #')})`);
+      } else throw new Error(`စာကြောင်းရေ မကိုက်ပါ — ပါလာတာ ${items.length} ကြောင်း၊ လိုတာ ${need} ကြောင်း (Part ရွေးထားတာ မှန်လား စစ်ပါ)`);
+    }
     items.slice(0, count).forEach((t, i) => { ST.subs[from + i].translatedText = applyGlossary(String(t).trim()); });
     const empty = items.filter(t => !String(t).trim()).length;
     renderSegs(); mark(3); $('#rsPaste').value = ''; $('#rsImport').disabled = true;
@@ -1488,7 +1504,8 @@
     const q = ((Math.round((+S.rot || 0) / 90) % 4) + 4) % 4, sw = q % 2 ? vh : vw, sh = q % 2 ? vw : vh, ang = ((+S.rot || 0) + (+S.rotf || 0)) * Math.PI / 180;
     const putRot = (cx, cy, k) => { g.save(); g.translate(cx, cy); if (ang) g.rotate(ang); g.drawImage(v, -vw * k / 2, -vh * k / 2, vw * k, vh * k); g.restore(); };
     g.canvas._subBox = null; g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const f = filterStr();
-    if (S.fill === 'blur') { const s = Math.max(W / sw, H / sh) * (1 + Math.abs(+S.rotf || 0) / 60); g.filter = (f ? f + ' ' : '') + `blur(${Math.round(W / 53)}px)`; putRot(W / 2, H / 2, s); }
+    if (S.fill === 'blur') { g.fillStyle = /^#[0-9a-f]{6}$/i.test(S.fillBg) ? S.fillBg : '#000'; g.fillRect(0, 0, W, H); g.fillStyle = '#000'; const br = W * (Number.isFinite(+S.fillBlur) ? clamp(+S.fillBlur, 1, 100) : 50) / 600, s = Math.max(W / sw, H / sh) * (1 + Math.abs(+S.rotf || 0) / 60) * (1 + 6 * br / Math.min(W, H)); g.filter = (f ? f + ' ' : '') + `blur(${br.toFixed(1)}px)`; g.globalAlpha = Number.isFinite(+S.fillOp) ? clamp(+S.fillOp, 0, 100) / 100 : 1; putRot(W / 2, H / 2, s); g.globalAlpha = 1; }
+    else if (S.fill === 'image' && S.fillImg && S.fillImg.naturalWidth) { const im = S.fillImg, iw = im.naturalWidth, ih = im.naturalHeight, ik = Math.max(W / iw, H / ih); g.filter = f || 'none'; g.drawImage(im, (W - iw * ik) / 2, (H - ih * ik) / 2, iw * ik, ih * ik); }
     g.filter = f || 'none';
     const fm = fuMotion(o.t), s2 = (S.fill === 'crop' ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh)) * S.zoom / 100 * fm.z;
     const flip = o.mirror || (S.fu === '1' && S.fuMir === '1');
@@ -1801,7 +1818,7 @@
     box._paint = paintOn; box.querySelectorAll('.rs-tile').forEach(x => click(x, () => { S[k] = x.dataset.v; paintOn(); if (k === 'subBg') { $('#rsSubBgOpt').hidden = S.subBg === 'none'; saveStyle(); } if (k === 'subKaraoke') { $('#rsKaraokeOpt').hidden = S.subKaraoke !== '1'; saveStyle(); } drawPrev(); if (k === 'quality') safeLsSet('neoyangon_recap_quality', S.quality); if (k === 'quality' || k === 'size' || k === 'ratio') showQEst(); })); paintOn(); });
   showQEst();
   // ---- Frame border + Fair Use: show/hide sub options, remember on this phone ----
-  const FX_KEYS = ['fb', 'fbColor', 'fbW', 'fbGap', 'fu', 'fuMir', 'fuZoom', 'fuSmart', 'fuN', 'fuInt', 'fuDur', 'fuPow'], FX_KEY = 'neoyangon_recap_fx';
+  const FX_KEYS = ['fb', 'fbColor', 'fbW', 'fbGap', 'fu', 'fuMir', 'fuZoom', 'fuSmart', 'fuN', 'fuInt', 'fuDur', 'fuPow', 'fillOp', 'fillBlur', 'fillBg'], FX_KEY = 'neoyangon_recap_fx';
   let fxBoot = true;
   const fuUI = () => {
     const on = S.fu === '1', z = on && S.fuZoom === '1', sm = z && S.fuSmart === '1';
@@ -1810,7 +1827,7 @@
     drawPrev();
   };
   const saveFx = () => { if (!fxBoot) safeLsSet(FX_KEY, JSON.stringify(Object.fromEntries(FX_KEYS.map(k => [k, S[k]])))); };
-  $$('.rs-panel[data-t="frame"], .rs-panel[data-t="fairuse"]').forEach(p => ['click', 'input', 'keydown'].forEach(ev => p.addEventListener(ev, () => setTimeout(() => { fuUI(); saveFx(); }, 0))));
+  $$('.rs-panel[data-t="frame"], .rs-panel[data-t="fairuse"], .rs-panel[data-t="fill"]').forEach(p => ['click', 'input', 'keydown'].forEach(ev => p.addEventListener(ev, () => setTimeout(() => { fuUI(); saveFx(); }, 0))));
   $$('input[data-k]').forEach(i => { const k = i.dataset.k, lab = $('[data-o="' + k + '"]'), show = () => { if (lab) lab.textContent = i.value + i.dataset.u; };
     i.addEventListener('input', () => { S[k] = +i.value; show(); drawPrev(); }); show(); });
   $$('select[data-k]').forEach(s => s.addEventListener('change', () => { S[s.dataset.k] = s.value; drawPrev(); }));
@@ -1849,9 +1866,20 @@
     let saved = {}; try { saved = JSON.parse(safeLsGet(FX_KEY) || '{}') || {}; } catch (err) { /* ignore */ }
     ['fb', 'fu', 'fuMir', 'fuZoom', 'fuSmart'].forEach(k => { if (saved[k] === '0' || saved[k] === '1') S[k] = saved[k]; $('.rs-tiles[data-k="' + k + '"]')._paint(); });
     if (typeof saved.fbColor === 'string' && /^#[0-9a-f]{6}$/i.test(saved.fbColor)) S.fbColor = saved.fbColor; // the colour dots are painted by the .rs-cd block further down
-    ['fbW', 'fbGap', 'fuN', 'fuInt', 'fuDur', 'fuPow'].forEach(k => { const i = $('input[data-k="' + k + '"]'); if (saved[k] !== undefined && Number.isFinite(+saved[k])) { i.value = saved[k]; i.dispatchEvent(new Event('input')); } });
+    if (typeof saved.fillBg === 'string' && /^#[0-9a-f]{6}$/i.test(saved.fillBg)) S.fillBg = saved.fillBg;
+    ['fbW', 'fbGap', 'fuN', 'fuInt', 'fuDur', 'fuPow', 'fillOp', 'fillBlur'].forEach(k => { const i = $('input[data-k="' + k + '"]'); if (saved[k] !== undefined && Number.isFinite(+saved[k])) { i.value = saved[k]; i.dispatchEvent(new Event('input')); } });
     fxBoot = false; fuUI();
   })();
+  // ---- FILL: Blur Opacity (Blur only) + My Photo (own picture from the phone as the background) ----
+  const fillUI = () => { $('#rsFillBlur').hidden = S.fill !== 'blur'; $('#rsFillImg').hidden = S.fill !== 'image'; };
+  ['click', 'keydown'].forEach(ev => $('.rs-panel[data-t="fill"]').addEventListener(ev, () => setTimeout(fillUI, 0)));
+  $('#rsFillFile').addEventListener('change', e => {
+    const f = e.target.files[0]; if (!f) return; const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => { if (S.fillUrl) URL.revokeObjectURL(S.fillUrl); S.fillUrl = url; S.fillImg = img; S.fill = 'image'; $('.rs-tiles[data-k="fill"]')._paint(); $('#rsFillHint').textContent = f.name; fillUI(); drawPrev(); };
+    img.onerror = () => { URL.revokeObjectURL(url); $('#rsFillHint').textContent = 'ဒီပုံကို ဖတ်လို့မရပါ။ တခြားပုံ ရွေးကြည့်ပါ။'; };
+    img.src = url;
+  });
+  fillUI();
   // ---- LOOK: Grain / Hue / Filter ----
   let lkTab = 'grain';
   const lkText = k => k === 'grain' ? String(S.grain) : (S.hue > 0 ? '+' : S.hue < 0 ? '−' : '') + Math.abs(S.hue) + '°';
